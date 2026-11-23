@@ -346,6 +346,9 @@ export function PianoScreen({ C, mode, loadedQuality, onQualityChange, highlight
   };
 
   const paintKeyRef = useRef(null);
+  const recentlyEndedRef = useRef(null);   // { semitone, at } of a key finger the system cancelled
+  const heldSnapRef = useRef(null);        // key held at the moment the Chords button was touched
+  const wheelsHandledRef = useRef(false);
   const paintKey = (keyEl, pressed) => {
     if (!keyEl) return;
     const isBlack = keyEl.dataset.black === "1";
@@ -412,6 +415,8 @@ export function PianoScreen({ C, mode, loadedQuality, onQualityChange, highlight
     const handleUp = (e) => {
       const entry = activeRef.current.get(e.pointerId);
       if (!entry) return;
+      // iOS can cancel the held finger the instant a second finger lands; remember it so the Chords button can still pick the key up.
+      if (e.type === "pointercancel" && entry.semitone != null) recentlyEndedRef.current = { semitone: entry.semitone, at: performance.now() };
       paintKeyRef.current(entry.keyEl, false);
       stopEntry(entry);
       activeRef.current.delete(e.pointerId);
@@ -555,17 +560,39 @@ export function PianoScreen({ C, mode, loadedQuality, onQualityChange, highlight
 
   // The title bar's toggle. Going to the chord wheels while a key is held down with another finger: that key (Major) is loaded
   // into the wheels, and the held note stops (the keys are about to go away).
+  const heldNow = () => {
+    let held = null;
+    activeRef.current.forEach((entry) => { if (entry.semitone != null) held = entry.semitone; });
+    return held;
+  };
   const toggleChordWheels = () => {
     if (joystick) { onJoystickToggle?.(); return; }
-    let held = null;
+    // Prefer what was held when the button was first touched (a second finger can lift or be cancelled the key finger before the tap completes).
+    const held = heldNow() ?? heldSnapRef.current;
+    heldSnapRef.current = null;
     activeRef.current.forEach((entry) => {
-      if (entry.semitone != null) held = entry.semitone;
       if (entry.padVoice) stopPadChord(entry.padVoice);
       else if (entry.voice) releaseVoice(entry.voice);
       paintKeyRef.current?.(entry.keyEl, false);
     });
     activeRef.current.clear();
     onJoystickToggle?.(held == null ? null : { key: ALL_KEYS[held], quality: "Major" });
+  };
+  // Touch the button with a second finger: snapshot the held key right away, and switch on release of that touch. iOS does not
+  // always deliver a click while another finger is down, so the switch cannot depend on one.
+  const wheelsPointerDown = () => {
+    wheelsHandledRef.current = false;
+    const ended = recentlyEndedRef.current;
+    heldSnapRef.current = heldNow() ?? (ended && performance.now() - ended.at < 400 ? ended.semitone : null);
+  };
+  const wheelsPointerUp = () => {
+    if (wheelsHandledRef.current) return;
+    wheelsHandledRef.current = true;
+    toggleChordWheels();
+  };
+  const wheelsClick = () => {
+    if (wheelsHandledRef.current) { wheelsHandledRef.current = false; return; }   // already switched on pointer release
+    toggleChordWheels();                                                         // keyboard (Enter / Space)
   };
 
   const pianoBody = (
@@ -577,7 +604,7 @@ export function PianoScreen({ C, mode, loadedQuality, onQualityChange, highlight
             {isVocals || joystick ? "Chords" : "Piano"}
           </div>
           {mode === "chords" && !followingJoystick && (
-            <button onClick={toggleChordWheels} aria-label={joystick ? "Back to the piano keys" : "Chord wheels"} title={joystick ? "Piano keys" : "Chord wheels"} style={{
+            <button onPointerDown={wheelsPointerDown} onPointerUp={wheelsPointerUp} onClick={wheelsClick} aria-label={joystick ? "Back to the piano keys" : "Chord wheels"} title={joystick ? "Piano keys" : "Chord wheels"} style={{
               border: "none", background: "transparent", padding: "12px 10px", margin: "-12px -10px", cursor: "pointer",
               color: C.accent, display: "flex", alignItems: "center", justifyContent: "center",
             }}>

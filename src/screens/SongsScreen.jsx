@@ -3,7 +3,8 @@ import { Plus, Search } from "lucide-react";
 import { useRef, useState } from "react";
 import { FONT, LANGUAGES } from "../lib/constants.js";
 import { keyLabel } from "../lib/helpers.js";
-import { maybeTanglishTitle, songMatchesQuery, stripAltTitle } from "../lib/songText.js";
+import { maybeTanglishTitle, stripAltTitle } from "../lib/songText.js";
+import { rankSongs } from "../lib/fuzzySearch.js";
 import { ClearableInput, navRowKeys } from "../components/shared.jsx";
 import { useWheelSwipe } from "../lib/wheelSwipe.js";
 import { useKeyboardInset } from "../lib/viewport.js";
@@ -127,10 +128,10 @@ export function SongsScreen({ songs, onOpen, onAdd, onEdit, onDelete, onLoadToMe
   const lastScrollTimeRef = useRef(0);
   // Total under the title follows the language filter (All / English / Tamil), not the search box.
   const languageSongCount = langFilter === "All" ? songs.length : songs.filter((s) => s.language === langFilter).length;
-  const filtered = songs
-    .filter((s) => songMatchesQuery(s, query))
-    .filter((s) => langFilter === "All" || s.language === langFilter)
-    .sort((a, b) => stripAltTitle(a.title).localeCompare(stripAltTitle(b.title), undefined, { sensitivity: "base" }));
+  const byTitle = (a, b) => stripAltTitle(a.title).localeCompare(stripAltTitle(b.title), undefined, { sensitivity: "base" });
+  // Typing: best match first (typos and spelling variants allowed); otherwise A-Z.
+  const inLanguage = songs.filter((s) => langFilter === "All" || s.language === langFilter);
+  const filtered = rankSongs(inLanguage, query, byTitle);
 
   return (
     <div style={{ height: "100%", display: "flex", flexDirection: "column" }}>

@@ -4,7 +4,8 @@ import { useRef, useState } from "react";
 import { useKeys } from "../lib/keys.js";
 import { FONT } from "../lib/constants.js";
 import { keyLabel } from "../lib/helpers.js";
-import { compareEnglishThenTamil, maybeTanglish, songMatchesQuery, stripAltTitle } from "../lib/songText.js";
+import { compareEnglishThenTamil, maybeTanglish, stripAltTitle } from "../lib/songText.js";
+import { rankSongs } from "../lib/fuzzySearch.js";
 import { ClearableInput, navRowKeys } from "../components/shared.jsx";
 import { Tamil } from "../components/Tamil.jsx";
 
@@ -12,7 +13,7 @@ export function SongPickerScreen({ songs, selectedIds, onToggle, onClose, setlis
   const [query, setQuery] = useState("");
   const [nameDraft, setNameDraft] = useState(setlistName ?? "");
   // English titles first (A–Z), then Tamil titles (in Tamil alphabetical order).
-  const filtered = songs.filter((s) => songMatchesQuery(s, query)).sort(compareEnglishThenTamil);
+  const filtered = rankSongs(songs, query, compareEnglishThenTamil);
   const commitName = () => { const trimmed = nameDraft.trim(); if (trimmed && onRenameSetlist) onRenameSetlist(trimmed); else setNameDraft(setlistName ?? ""); };
   const pickerRoot = useRef(null);
   useKeys({ rootRef: pickerRoot, escape: () => onClose(), primary: () => onClose() });   // Esc / Enter = Done

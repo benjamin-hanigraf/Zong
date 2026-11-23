@@ -1,4 +1,5 @@
 // Setlists list and the setlist editor.
+import { textSearchScore } from "../lib/fuzzySearch.js";
 import { ChevronLeft, Pencil, Plus, Search, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { useKeys } from "../lib/keys.js";
@@ -223,7 +224,7 @@ export function SetlistsScreen({ setlists, onOpenStage, onCreate, onDelete, C })
   const [query, setQuery] = useState("");
   const [openSwipeId, setOpenSwipeId] = useState(null);
   const keyboardInset = useKeyboardInset();
-  const filtered = setlists.filter((sl) => sl.name.toLowerCase().includes(query.toLowerCase()));
+  const filtered = setlists.filter((sl) => textSearchScore(sl.name, query) > 0);
 
   // Sort setlists by last added or last opened first
   const sorted = [...filtered].sort((a, b) => {
