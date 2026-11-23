@@ -51,11 +51,37 @@ export function MetronomeScreen({ engine, onUpdateSongAccents, onUpdateSongSubdi
     setSubdivision(next);
   };
 
+  // The page lays itself out for the room it has: stacked when it is taller than wide, two columns (controls | dial) when it is wider
+  // than tall; the dial shrinks to what fits so nothing overlaps or runs off the screen at any size.
+  const [box, setBox] = useState({ w: 390, h: 700 });
+  const boxObserver = useRef(null);
+  const setPageEl = (el) => {
+    pageRef.current = el;
+    boxObserver.current?.disconnect();
+    boxObserver.current = null;
+    if (!el) return;
+    const measure = () => setBox((b) => (b.w === el.clientWidth && b.h === el.clientHeight ? b : { w: el.clientWidth, h: el.clientHeight }));
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    boxObserver.current = ro;
+  };
+  const sideBySide = box.w > box.h;
+  const compact = box.h < 640;
+  const knobSize = Math.round(sideBySide
+    ? Math.max(120, Math.min(268, box.h - 28, box.w * 0.45))
+    : Math.max(150, Math.min(268, box.w - 40, box.h - (compact ? 250 : 330))));
+  const pad = sideBySide ? "12px 20px" : compact ? "20px 20px 14px" : "50px 20px 24px";
+  const column = { display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "space-between", gap: sideBySide ? 14 : 0, minWidth: 0 };
+
   return (
-    <div ref={pageRef} style={{ position: "absolute", top: 0, left: 0, right: 0, bottom: 0, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "space-between", padding: "50px 20px 24px", boxSizing: "border-box", overflowY: "auto" }}>
+    <div ref={setPageEl} style={{ position: "absolute", top: 0, left: 0, right: 0, bottom: 0, display: "flex", flexDirection: sideBySide ? "row" : "column", alignItems: "center", justifyContent: sideBySide ? "center" : "space-between", gap: sideBySide ? 32 : 0, padding: pad, boxSizing: "border-box", overflowY: "auto" }}>
+      {sideBySide ? (
+        <>
+          <div style={{ ...column, flex: "0 1 340px", justifyContent: "center", width: "100%", maxWidth: 340 }}>
       <div onTouchStart={startTitleTouch} onTouchMove={clearTitleTouch} onTouchEnd={clearTitleTouch} onTouchCancel={clearTitleTouch}
         onMouseDown={startTitleTouch} onMouseUp={clearTitleTouch} onMouseLeave={clearTitleTouch}
-        style={{ textAlign: "center", minHeight: 44, display: "flex", flexDirection: "column", justifyContent: "center", cursor: "pointer", maxWidth: 260 }}>
+        style={{ textAlign: "center", minHeight: 44, display: "flex", flexDirection: "column", justifyContent: "center", cursor: "pointer", maxWidth: 260, flexShrink: 0 }}>
         {loadedSong ? (
           <>
             <div style={{ fontSize: 22, fontWeight: 700, lineHeight: 1.45, whiteSpace: "normal", wordBreak: "break-word" }}><Tamil>{stripAltTitle(loadedSong.title)}</Tamil></div>
@@ -93,7 +119,62 @@ export function MetronomeScreen({ engine, onUpdateSongAccents, onUpdateSongSubdi
         <BeatAccentControl count={(timeSig.beats === 6 && timeSig.unit === 8) ? 4 : timeSig.beats} accents={engine.shownAccents} onChange={changeAccents} onToggleMuted={engine.toggleMuted} C={C} />
       </div>
 
-      <Knob value={bpm} onChange={(v) => setBpm(v, true)} size={268} onToggle={toggle} C={C} />
+      <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 10, width: "100%", maxWidth: 320 }}>
+        <TimeSigPicker value={timeSig} onChange={setTimeSig} fullWidth height={58} style={{ width: "100%" }} C={C} />
+        <button onClick={cycleSubdivision} aria-label="Subdivision" style={{ width: "100%", height: 58, boxSizing: "border-box", borderRadius: 10, border: `1px solid ${C.border}`, background: C.surface2, display: "flex", alignItems: "center", justifyContent: "center" }}>
+          <SubdivisionIcon value={subdivision} size={19} color={C.text} />
+        </button>
+        <button onPointerDown={tapTempo} onKeyDown={(e) => { if ((e.key === "Enter" || e.key === " ") && !e.repeat) { e.preventDefault(); tapTempo(e); } }} style={{ width: "100%", height: 58, boxSizing: "border-box", fontFamily: FONT, fontSize: 14, letterSpacing: 1, fontWeight: 600, borderRadius: 10, border: `1px solid ${C.border}`, background: C.surface2, color: C.text, display: "flex", alignItems: "center", justifyContent: "center" }}>
+          TAP
+        </button>
+      </div>
+          </div>
+      <Knob value={bpm} onChange={(v) => setBpm(v, true)} size={knobSize} onToggle={toggle} C={C} />
+
+        </>
+      ) : (
+        <>
+      <div onTouchStart={startTitleTouch} onTouchMove={clearTitleTouch} onTouchEnd={clearTitleTouch} onTouchCancel={clearTitleTouch}
+        onMouseDown={startTitleTouch} onMouseUp={clearTitleTouch} onMouseLeave={clearTitleTouch}
+        style={{ textAlign: "center", minHeight: 44, display: "flex", flexDirection: "column", justifyContent: "center", cursor: "pointer", maxWidth: 260, flexShrink: 0 }}>
+        {loadedSong ? (
+          <>
+            <div style={{ fontSize: 22, fontWeight: 700, lineHeight: 1.45, whiteSpace: "normal", wordBreak: "break-word" }}><Tamil>{stripAltTitle(loadedSong.title)}</Tamil></div>
+            <div style={{ fontSize: 13, color: C.textMuted, marginTop: 10 }}>{loadedSong.artist}</div>
+          </>
+        ) : (
+          <>
+            <div style={{ fontSize: 22, fontWeight: 700 }}>Metronome</div>
+            <div style={{ fontSize: 13, color: C.textMuted, marginTop: 3 }}>BH</div>
+          </>
+        )}
+      </div>
+
+      <div style={{ textAlign: "center" }}>
+        <input
+          type="tel" inputMode="numeric" value={editingBpm ? bpmDraft : String(Math.round(bpm))}
+          onFocus={() => { setEditingBpm(true); setBpmDraft(""); }}
+          onChange={(e) => setBpmDraft(e.target.value.replace(/[^0-9]/g, "").slice(0, 3))}
+          onBlur={() => { const n = parseInt(bpmDraft, 10); if (!isNaN(n)) setBpm(n, true); setEditingBpm(false); }}
+          onKeyDown={(e) => {
+            if (e.key === "Enter") e.currentTarget.blur();
+            else if (e.key === "ArrowUp" || e.key === "ArrowDown") {
+              e.preventDefault();
+              const next = Math.min(300, Math.max(30, Math.round(bpm) + (e.key === "ArrowUp" ? 1 : -1) * (e.shiftKey ? 10 : 1)));
+              setBpm(next, true); setBpmDraft(String(next));
+            }
+          }}
+          className="bpm-number-input"
+          style={{ fontSize: 60, fontWeight: 600, fontFamily: FONT, color: C.accent, fontVariantNumeric: "tabular-nums", lineHeight: "42px", background: "transparent", border: "none", textAlign: "center", width: 150, padding: 0, caretColor: "transparent" }}
+        />
+        <div style={{ fontSize: 11, letterSpacing: 2, color: C.textMuted, marginTop: 6 }}>BPM</div>
+      </div>
+
+      <div style={{ display: "flex", alignItems: "center", justifyContent: "center", width: "100%", maxWidth: 320 }}>
+        <BeatAccentControl count={(timeSig.beats === 6 && timeSig.unit === 8) ? 4 : timeSig.beats} accents={engine.shownAccents} onChange={changeAccents} onToggleMuted={engine.toggleMuted} C={C} />
+      </div>
+
+      <Knob value={bpm} onChange={(v) => setBpm(v, true)} size={knobSize} onToggle={toggle} C={C} />
 
       <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 10, width: "100%", maxWidth: 320 }}>
         <TimeSigPicker value={timeSig} onChange={setTimeSig} fullWidth height={58} style={{ width: "100%" }} C={C} />
@@ -104,6 +185,8 @@ export function MetronomeScreen({ engine, onUpdateSongAccents, onUpdateSongSubdi
           TAP
         </button>
       </div>
+        </>
+      )}
     </div>
   );
 }

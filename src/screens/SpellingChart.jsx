@@ -223,6 +223,7 @@ export function SpellingChartScreen({ chart, onSave, onBack, C }) {
         overflowY: dragging ? "hidden" : "auto",
         touchAction: dragging ? "none" : "pan-y",
         boxSizing: "border-box",
+        paddingLeft: "var(--safe-left)", paddingRight: "var(--safe-right)",
         paddingBottom: "max(40px, var(--safe-bottom))",
         transform: `translateX(${dragX}px)`,
         transition: leaving ? "transform 200ms ease-out" : dragX === 0 ? "transform 200ms ease" : "none"

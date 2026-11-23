@@ -18,7 +18,7 @@ export function SongPickerScreen({ songs, selectedIds, onToggle, onClose, setlis
   const pickerRoot = useRef(null);
   useKeys({ rootRef: pickerRoot, escape: () => onClose(), primary: () => onClose() });   // Esc / Enter = Done
   return (
-    <div ref={pickerRoot} style={{ position: "fixed", inset: 0, background: C.bg, color: C.text, fontFamily: FONT, zIndex: 150, display: "flex", flexDirection: "column", paddingTop: "var(--safe-top)", boxSizing: "border-box" }}>
+    <div ref={pickerRoot} style={{ position: "fixed", inset: 0, background: C.bg, color: C.text, fontFamily: FONT, zIndex: 150, display: "flex", flexDirection: "column", paddingTop: "var(--safe-top)", paddingLeft: "var(--safe-left)", paddingRight: "var(--safe-right)", boxSizing: "border-box" }}>
       <div style={{ padding: "16px 20px", display: "flex", alignItems: "center", gap: 10, borderBottom: `1px solid ${C.border}` }}>
         <button onClick={onClose} aria-label="Back" style={{ background: "none", border: "none", color: C.textMuted, display: "flex", padding: 6 }}><ChevronLeft size={22} /></button>
         <div style={{ flex: 1, minWidth: 0 }}>

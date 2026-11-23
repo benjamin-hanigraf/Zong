@@ -883,9 +883,9 @@ function AppInner() {
       position: "fixed", top: 0, left: 0, right: 0, bottom: 0, width: "100%", maxWidth: "none",
       margin: "0 auto", background: C.bg, color: C.text, fontFamily: FONT, overflow: "hidden",
       border: "none", boxSizing: "border-box", touchAction: "pan-x pan-y",
-      paddingTop: "var(--safe-top)",
+      paddingTop: "var(--safe-top)", paddingLeft: "var(--safe-left)", paddingRight: "var(--safe-right)",
     }}>
-      <div style={{ paddingBottom: navHidden ? 0 : "calc(55px + max(36px, 8px + var(--safe-bottom)))", height: "100%", overflow: "hidden", boxSizing: "border-box", position: "relative" }}>
+      <div style={{ paddingBottom: navHidden ? 0 : "var(--nav-h)", height: "100%", overflow: "hidden", boxSizing: "border-box", position: "relative" }}>
         {/*
           All screens stay mounted at all times. Inactive screens are hidden with
           display:none. Active screens use display:block + height:100% with relative
