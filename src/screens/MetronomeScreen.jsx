@@ -69,7 +69,7 @@ export function MetronomeScreen({ engine, onUpdateSongAccents, onUpdateSongSubdi
   const sideBySide = box.w > box.h;
   const compact = box.h < 640;
   const knobSize = Math.round(sideBySide
-    ? Math.max(120, Math.min(268, box.h - 28, box.w * 0.45))
+    ? Math.max(120, Math.min(268, box.h - 28, box.w - 380))
     : Math.max(150, Math.min(268, box.w - 40, box.h - (compact ? 250 : 330))));
   const pad = sideBySide ? "12px 20px" : compact ? "20px 20px 14px" : "50px 20px 24px";
   const column = { display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "space-between", gap: sideBySide ? 14 : 0, minWidth: 0 };
@@ -78,7 +78,7 @@ export function MetronomeScreen({ engine, onUpdateSongAccents, onUpdateSongSubdi
     <div ref={setPageEl} style={{ position: "absolute", top: 0, left: 0, right: 0, bottom: 0, display: "flex", flexDirection: sideBySide ? "row" : "column", alignItems: "center", justifyContent: sideBySide ? "center" : "space-between", gap: sideBySide ? 32 : 0, padding: pad, boxSizing: "border-box", overflowY: "auto" }}>
       {sideBySide ? (
         <>
-          <div style={{ ...column, flex: "0 1 340px", justifyContent: "center", width: "100%", maxWidth: 340 }}>
+          <div style={{ ...column, flex: "1 1 0", justifyContent: "center", maxWidth: 340 }}>
       <div onTouchStart={startTitleTouch} onTouchMove={clearTitleTouch} onTouchEnd={clearTitleTouch} onTouchCancel={clearTitleTouch}
         onMouseDown={startTitleTouch} onMouseUp={clearTitleTouch} onMouseLeave={clearTitleTouch}
         style={{ textAlign: "center", minHeight: 44, display: "flex", flexDirection: "column", justifyContent: "center", cursor: "pointer", maxWidth: 260, flexShrink: 0 }}>
@@ -129,7 +129,7 @@ export function MetronomeScreen({ engine, onUpdateSongAccents, onUpdateSongSubdi
         </button>
       </div>
           </div>
-      <Knob value={bpm} onChange={(v) => setBpm(v, true)} size={knobSize} onToggle={toggle} C={C} />
+      <div style={{ flexShrink: 0 }}><Knob value={bpm} onChange={(v) => setBpm(v, true)} size={knobSize} onToggle={toggle} C={C} /></div>
 
         </>
       ) : (
@@ -174,7 +174,7 @@ export function MetronomeScreen({ engine, onUpdateSongAccents, onUpdateSongSubdi
         <BeatAccentControl count={(timeSig.beats === 6 && timeSig.unit === 8) ? 4 : timeSig.beats} accents={engine.shownAccents} onChange={changeAccents} onToggleMuted={engine.toggleMuted} C={C} />
       </div>
 
-      <Knob value={bpm} onChange={(v) => setBpm(v, true)} size={knobSize} onToggle={toggle} C={C} />
+      <div style={{ flexShrink: 0 }}><Knob value={bpm} onChange={(v) => setBpm(v, true)} size={knobSize} onToggle={toggle} C={C} /></div>
 
       <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 10, width: "100%", maxWidth: 320 }}>
         <TimeSigPicker value={timeSig} onChange={setTimeSig} fullWidth height={58} style={{ width: "100%" }} C={C} />
