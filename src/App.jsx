@@ -14,7 +14,6 @@ import { formatTimeSig, uid } from "./lib/helpers.js";
 import { REMOVED_SEED_WORDS, TANGLISH_EXCEPTIONS, setActiveTanglishExceptions } from "./lib/tanglish.js";
 import { applyTamilScale } from "./components/Tamil.jsx";
 import { convertOldDrumsText, drumsFromEditor, drumsToEditor, isNewDrumsText, migrateSongShape } from "./lib/songModel.js";
-import { DEVICE_CLASS, startPhoneOrientationLock } from "./lib/viewport.js";
 import { getSharedAudioContext, loadAudioSamples } from "./lib/audio.js";
 import { playingStore, useMetronomeEngine } from "./lib/metronomeEngine.js";
 import { useLiveSync } from "./lib/liveSync.js";
@@ -505,13 +504,7 @@ function AppInner() {
     };
   }, []);
 
-  // Screen rotation rules:
-  //   Phone  → always portrait, whatever the rotation setting / lock state is
-  //            (see startPhoneOrientationLock; the native app is locked by the OS).
-  //   iPad   → free rotation per the device setting.
-  //   Mac/PC → UI never rotates; it stays landscape-oriented at any window size.
-  // The piano rotates itself to face the wider edge on every device class (<LandscapeLock>).
-  useEffect(() => (DEVICE_CLASS === "phone" ? startPhoneOrientationLock() : undefined), []);
+  // No rotation lock: every screen lays itself out for the width and height it has (the piano also turns to face the wider edge).
 
   // iOS Safari quirk: focusing a text input (e.g. the search bar) makes the
   // browser scroll the whole layout viewport to keep the input above the

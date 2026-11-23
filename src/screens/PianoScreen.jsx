@@ -28,6 +28,9 @@ const BLACK_KEYS = [
   { name: "A#", semitone: 10, afterWhiteIndex: 5 },
 ];
 
+// Chord piano loudness: 1.5 = 50 % more volume than before (see ensureCtx).
+const PIANO_BOOST = 1.5;
+
 export function PianoScreen({ C, mode, loadedQuality, onQualityChange, highlightSemitone = null, joystickOn = false, onJoystickToggle, joystickRemote = null, joystickKey = null, onJoystickState, onLeaveStage }) {
   const [octaveStart, setOctaveStartState] = useState(4);
   const octaveStartRef = useRef(4);
@@ -85,16 +88,21 @@ export function PianoScreen({ C, mode, loadedQuality, onQualityChange, highlight
       comp.ratio.setValueAtTime(3.0, ctx.currentTime);
       comp.attack.setValueAtTime(0.006, ctx.currentTime);
       comp.release.setValueAtTime(0.22, ctx.currentTime);
-      // A brick-wall limiter after the compressor: lets the chords run louder without the phone speaker crackling.
+      // Overall loudness: a clean gain AFTER the compressor, so the chords are 50 % louder (x1.5) while the compressor works on them
+      // exactly as before (same tone, no extra pumping).
+      const boost = ctx.createGain();
+      boost.gain.setValueAtTime(PIANO_BOOST, ctx.currentTime);
+      // A brick-wall limiter at the end: keeps peaks just under full scale so the louder chords never crackle.
       const limiter = ctx.createDynamicsCompressor();
-      limiter.threshold.setValueAtTime(-3, ctx.currentTime);
-      limiter.knee.setValueAtTime(3, ctx.currentTime);
+      limiter.threshold.setValueAtTime(-2, ctx.currentTime);
+      limiter.knee.setValueAtTime(1, ctx.currentTime);
       limiter.ratio.setValueAtTime(20, ctx.currentTime);
       limiter.attack.setValueAtTime(0.002, ctx.currentTime);
       limiter.release.setValueAtTime(0.1, ctx.currentTime);
-      comp.connect(limiter);
+      comp.connect(boost);
+      boost.connect(limiter);
       limiter.connect(ctx.destination);
-      masterCompRef.current = comp;
+      masterCompRef.current = comp;   // every voice connects here
     }
     // iOS can leave the context "interrupted" (not just "suspended") after another audio
     // session — e.g. the native metronome, a call, a notification — took the output.
