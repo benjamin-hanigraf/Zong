@@ -493,6 +493,8 @@ final class NativePianoSynth {
     private let engine = AVAudioEngine()
     private let control = DispatchQueue(label: "com.zong.piano.control", qos: .userInteractive)
     private var started = false
+    private var inBackground = false                 // the engine is paused on purpose while the app is in the background
+    private var watchdog: DispatchSourceTimer?
 
     private let sampleDefs: [(String, Int)] = [
         ("C2", 36), ("Ds2", 39), ("Fs2", 42), ("A2", 45),
@@ -667,8 +669,14 @@ final class NativePianoSynth {
             try engine.start()
             started = true
         } catch {
-            started = false
-            print("[NativePiano] engine start error: \(error)")
+            // Usually the session was not active yet / was taken by someone else: re-activate and try once more.
+            activateSession()
+            engine.prepare()
+            do { try engine.start(); started = true }
+            catch {
+                started = false
+                print("[NativePiano] engine start error: \(error)")
+            }
         }
     }
 
@@ -688,16 +696,36 @@ final class NativePianoSynth {
             if type == .began { self?.core.push(SynthCommand(type: 3, id: 0, value: 0, flag: 0)) }
             else { self?.control.async { self?.startEngine() } }
         }
+        // Safety net: if the engine ever stops while the app is on screen (route change, media server reset, another app's
+        // audio) bring it back within a second instead of waiting for the next key press.
+        let timer = DispatchSource.makeTimerSource(queue: control)
+        timer.schedule(deadline: .now() + 1, repeating: 1.0, leeway: .milliseconds(200))
+        timer.setEventHandler { [weak self] in
+            guard let self = self, !self.inBackground, !self.engine.isRunning else { return }
+            self.startEngine()
+        }
+        watchdog = timer
+        timer.resume()
+        nc.addObserver(forName: AVAudioSession.mediaServicesWereResetNotification, object: nil, queue: nil) { [weak self] _ in
+            self?.control.async { self?.startEngine() }
+        }
+        nc.addObserver(forName: AVAudioSession.routeChangeNotification, object: nil, queue: nil) { [weak self] _ in
+            self?.control.async { guard let self = self, !self.inBackground else { return }; self.startEngine() }
+        }
+        nc.addObserver(forName: UIApplication.didBecomeActiveNotification, object: nil, queue: nil) { [weak self] _ in
+            self?.control.async { self?.inBackground = false; self?.startEngine() }
+        }
         // No audio work while the app is in the background (the metronome has its own engine).
         nc.addObserver(forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: nil) { [weak self] _ in
             self?.control.async {
                 guard let self = self else { return }
+                self.inBackground = true
                 self.core.push(SynthCommand(type: 3, id: 0, value: 0, flag: 0))
                 self.engine.pause()
             }
         }
         nc.addObserver(forName: UIApplication.willEnterForegroundNotification, object: nil, queue: nil) { [weak self] _ in
-            self?.control.async { self?.startEngine() }
+            self?.control.async { self?.inBackground = false; self?.startEngine() }
         }
     }
 }

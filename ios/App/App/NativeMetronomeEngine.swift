@@ -1,4 +1,5 @@
 import AVFoundation
+import UIKit
 
 // ============================================================
 // NativeMetronomeEngine
@@ -45,6 +46,12 @@ final class NativeMetronomeEngine {
     /// Host time (mach ticks) at which the current run's player was started. A render time older than this belongs to the PREVIOUS run.
     private var playStartHost: UInt64 = 0
     private var resumeAfterInterruption = false
+    // Clock watchdog: while playing, the audio clock must keep advancing. If the engine stopped or the clock froze (a route change,
+    // another app grabbing the output, a hiccup in the media server) the metronome restarts itself instead of staying silent.
+    private var watchFrame: Int64 = -1
+    private var watchSince = CFAbsoluteTimeGetCurrent()
+    private var lastRecovery = CFAbsoluteTimeGetCurrent()
+    private var failedRecoveries = 0
     private var lastCommand: MetronomeCommand?
     private var lastCommandTime: UInt64 = 0
     private var sessionActive = false    // avoids re-activating the audio session on every start
@@ -294,12 +301,23 @@ final class NativeMetronomeEngine {
     // MARK: - Playback
     private func startPlayback() {
         stopScheduler()
-        activateSession()   // no-op when already active; never runs on the main thread
+        // Always re-applied (cheap, and never on the main thread): another app or the web view may have changed or deactivated
+        // the session without telling us.
+        activateSession(force: true)
 
-        guard format != nil, accentClick != nil, normalClick != nil, startEngineIfNeeded() else {
+        guard format != nil, accentClick != nil, normalClick != nil else {
             isPlaying = false
             publishState()
             return
+        }
+        if !startEngineIfNeeded() {
+            // One more try after re-activating the session.
+            activateSession(force: true)
+            if !startEngineIfNeeded() {
+                isPlaying = false
+                publishState()
+                return
+            }
         }
 
         // Restarts (interruption recovery) need the node cleared.
@@ -312,6 +330,8 @@ final class NativeMetronomeEngine {
         nextBeat = 0
         nextSub = 0
         upcomingBeats.removeAll()
+        watchFrame = -1
+        watchSince = CFAbsoluteTimeGetCurrent()
 
         // First click plays the instant the player starts; the scheduler takes over right after.
         scheduleNextClick(immediate: true)
@@ -354,7 +374,24 @@ final class NativeMetronomeEngine {
         // Until the player has rendered at least once in THIS run there is no valid clock. Reading the previous run's last
         // render time (it survives stop / reset) made the first ticks think the clock was far ahead and queue a burst of
         // catch-up clicks all at once — the double click heard when resuming.
-        guard let now = currentFrame() else { return }
+        let wallNow = CFAbsoluteTimeGetCurrent()
+        let frameNow = currentFrame()
+        if let f = frameNow, f != watchFrame { watchFrame = f; watchSince = wallNow; failedRecoveries = 0 }
+        if (!engine.isRunning || wallNow - watchSince > 1.5) && wallNow - lastRecovery > 2.0 {
+            lastRecovery = wallNow
+            failedRecoveries += 1
+            if failedRecoveries > 4 {
+                // It will not come back: say so (the button turns to "stopped") rather than pretend to play.
+                print("[NativeMetronome] audio clock stalled and could not be recovered — stopping")
+                failedRecoveries = 0
+                halt()
+            } else {
+                print("[NativeMetronome] audio clock stalled — restarting (attempt \(failedRecoveries))")
+                startPlayback()
+            }
+            return
+        }
+        guard let now = frameNow else { return }
         let horizon = Double(now) + lookahead * fmt.sampleRate
         while nextFrame < horizon {
             scheduleNextClick(immediate: false)
@@ -427,9 +464,19 @@ final class NativeMetronomeEngine {
                 self.startPlayback()
             }
         }
+        // Back on screen (after a call, Siri, the lock screen…): make sure the session is ours again and the engine is alive.
+        nc.addObserver(forName: UIApplication.didBecomeActiveNotification, object: nil, queue: nil) { [weak self] _ in
+            self?.q.async {
+                guard let self = self else { return }
+                self.activateSession(force: true)
+                if self.isPlaying && !self.engine.isRunning { self.startPlayback() } else { _ = self.startEngineIfNeeded() }
+            }
+        }
         nc.addObserver(forName: AVAudioSession.mediaServicesWereResetNotification, object: session, queue: nil) { [weak self] _ in
             self?.q.async {
-                guard let self = self, self.isPlaying else { return }
+                guard let self = self else { return }
+                self.sessionActive = false
+                guard self.isPlaying else { return }
                 print("[NativeMetronome] media services reset — restarting")
                 self.activateSession(force: true)
                 self.startPlayback()
