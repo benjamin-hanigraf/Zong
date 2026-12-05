@@ -44,8 +44,8 @@ CREATE TABLE IF NOT EXISTS public.zong_songs (
 
 -- Ensure all columns exist on zong_songs
 ALTER TABLE public.zong_songs ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ DEFAULT now();
--- The song's Structure (section order + MD notes) as a small JSON text. Until this column exists the app still syncs,
--- but a Structure stays on the device that made it.
+-- Legacy: the song's old Structure (section order + MD notes) as a small JSON text. The feature is gone; the app only reads this
+-- column once to expand such songs into repeated sections, then writes it empty. Safe to leave as is.
 ALTER TABLE public.zong_songs ADD COLUMN IF NOT EXISTS structure TEXT DEFAULT '';
 
 -- 1B. Spelling Chart table

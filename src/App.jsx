@@ -1,7 +1,7 @@
 // App shell: state, sync, routing between tabs and overlays. Screens live in ./screens, shared pieces in ./components and ./lib.
 import { clearSharedQueues, ensureTeamRow, getDeletedSharedIds, getDirtySongIds, getDirtySpellingKeys, getPendingSharedIds, isSupabaseConfigured, leaveTeam, markSharedDeleted, markSharedPending, markSongsDirty, markSpellingDirty, recordDeletedSongId, recordDeletedSpellingKey, subscribeToChanges, syncLibrary } from "./supabaseSync";
 import { isNativePlatform } from "./nativeMetronome";
-import { tidySections } from "./sections.js";
+import { expandStructure, tidySections } from "./sections.js";
 import { cleanStructure } from "./lib/structure.js";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { getDeviceId } from "./lib/device.js";
@@ -418,6 +418,22 @@ function AppInner() {
     if (!songsRef.current.some((s) => s.drumsText && !isNewDrumsText(s.drumsText))) return;
     saveSongs((prev) => prev.map((s) => (s.drumsText && !isNewDrumsText(s.drumsText) ? { ...s, drumsText: convertOldDrumsText(s.drumsText) } : s)));
   }, [songsReady, songs]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // ONE-TIME CONVERSION (remove with expandStructure once it has run everywhere): the Structure feature is gone. A song that still has
+  // one is rewritten so its texts carry the sections in the order they are played, repeats written out; its Structure is then cleared
+  // (and the cleared value syncs to the Team). Songs without a Structure are left alone. With a Team it waits for the first sync.
+  useEffect(() => {
+    if (!songsReady || (bandKey && !firstSyncDone)) return;
+    if (!songsRef.current.some((s) => cleanStructure(s.structure).length)) return;
+    saveSongs((prev) => prev.map((s) => {
+      const rows = cleanStructure(s.structure);
+      if (!rows.length) return s;
+      const m = migrateSongShape(s);
+      const res = expandStructure({ lyrics: m.lyricsText || "", chords: m.chordsText || "", chart: m.chartText || "", drums: drumsToEditor(m.drumsText || "") }, rows);
+      if (!res.changed) return { ...s, structure: [] };
+      return { ...s, lyricsText: res.texts.lyrics, chordsText: res.texts.chords, chartText: res.texts.chart, drumsText: drumsFromEditor(res.texts.drums), structure: [] };
+    }));
+  }, [songsReady, songs, firstSyncDone, bandKey]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Every song keeps the same sections (-Verse, -Chorus, …) in lyrics, chords, chart and drums — Stage Mode
   // jumps all devices to the same section. Songs written before that (or edited by an older app version) are

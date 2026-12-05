@@ -6,7 +6,6 @@ import { numbersTaggedToChordsTagged } from "../lib/chords.js";
 import { useHoldRepeat } from "../components/metronome.jsx";
 import { Field, IosSwitch, SectionLabel } from "../components/shared.jsx";
 import { ChordText, LyricsText } from "../components/ChordText.jsx";
-import { MdNote } from "../components/MdNote.jsx";
 import { SectionHead } from "../components/SectionHead.jsx";
 
 // Display settings. One − / + control (10–100 px) sets the lyrics size; notes and section headers
@@ -145,7 +144,6 @@ export function SettingsScreen({ mode, setMode, fontSize, setFontSize, chordFont
               <div style={{ background: C.bg, border: `1px solid ${C.border}`, borderRadius: 10, padding: 14, overflowX: "hidden" }}>
                 {/* Drawn with the same pieces and settings as the song view, so what is shown here is what the song looks like. */}
                 <SectionHead label="Chorus" size={labelFontSize} textAlign={textAlign} C={C} />
-                {mode !== "vocals" && <MdNote note="Soft, then build to big" size={labelFontSize} textAlign={textAlign} tanglishMode={tanglishMode} C={C} />}
                 {mode === "vocals" ? (
                   <LyricsText
                     text={"Way maker, miracle worker,\npromise keeper, light in the darkness"}

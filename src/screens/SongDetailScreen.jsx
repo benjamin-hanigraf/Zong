@@ -1,7 +1,6 @@
 // Song viewer, including Stage Mode controls.
 import { ChevronDown, ChevronLeft, ChevronRight, Maximize, Minimize, Save, X } from "lucide-react";
 import { sectionList } from "../sections.js";
-import { playSteps } from "../lib/structure.js";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { isTopLayer, isTypingTarget, useKeys } from "../lib/keys.js";
 import { useLocalStorageState } from "../lib/storage.js";
@@ -16,7 +15,6 @@ import { Tamil } from "../components/Tamil.jsx";
 import { KeyStepper, MetronomeIcon, TimeSigPicker } from "../components/shared.jsx";
 import { ChordsOnlyBlock } from "../components/ChordsOnly.jsx";
 import { ChordText, LyricsText } from "../components/ChordText.jsx";
-import { MdNote } from "../components/MdNote.jsx";
 import { SectionHead } from "../components/SectionHead.jsx";
 import { ConfirmDialog } from "../components/dialogs.jsx";
 
@@ -112,19 +110,8 @@ export function SongDetailScreen({
   // Every song's texts share the same sections, so a section KEY (label + occurrence) means the same place
   // in every mode. liveSync = { role: "lead" | "follow", status, target, onSection } or null when off.
   const syncRole = liveSync?.role || null;
-  // With a Structure the song is shown (and Stage Mode steps through it) in that order, a section as often as it is used; without one,
-  // the sections are shown as written.
-  const steps = useMemo(() => playSteps(song.structure, parseTextIntoBlocks(activeRawText, true)), [song.structure, activeRawText]);
-  const sectionEntries = useMemo(() => (steps ? steps.map(({ key, label }) => ({ key, label })) : sectionList(activeRawText)), [steps, activeRawText]);
-  const keyedBlocks = (blocks) => {
-    if (steps) {
-      const items = steps.map((st) => ({ block: blocks[st.blockIdx], key: st.key, note: st.note })).filter((it) => it.block);
-      const pre = blocks[0] && blocks[0].label == null && blocks[0].lines.some((l) => l.trim()) ? [{ block: blocks[0], key: null, note: "" }] : [];
-      return [...pre, ...items];
-    }
-    let c = 0;
-    return blocks.map((block) => ({ block, key: block.label ? sectionEntries[c++]?.key : null, note: "" }));
-  };
+  const sectionEntries = useMemo(() => sectionList(activeRawText), [activeRawText]);
+  const keyedBlocks = (blocks) => { let c = 0; return blocks.map((block) => ({ block, key: block.label ? sectionEntries[c++]?.key : null })); };
   const [activeSection, setActiveSection] = useState(0);
   const activeKey = syncRole ? sectionEntries[activeSection]?.key : null;
   const syncMarker = (key) => (syncRole && key && key === activeKey
@@ -330,11 +317,10 @@ export function SongDetailScreen({
         {(() => {
           if (mode === "chords" && chordsView === "chords") {
             const rawText = ms.chordsText;
-            return keyedBlocks(parseTextIntoBlocks(rawText, true)).map(({ block, key, note }, idx) => (
+            return keyedBlocks(parseTextIntoBlocks(rawText, true)).map(({ block, key }, idx) => (
               <div key={idx} data-section-key={key || undefined} onClick={sectionTap(key)} style={{ position: "relative", cursor: syncRole === "lead" && key ? "pointer" : undefined, marginBottom: 20, paddingTop: idx > 0 ? 16 : 0, borderTop: idx > 0 ? `1px solid ${C.border}` : "none" }}>
                 {syncMarker(key)}
                 {block.label && <SectionHead label={block.label} size={labelFontSize} textAlign={textAlign} C={C} />}
-                <MdNote note={isVocals ? "" : note} size={labelFontSize} textAlign={textAlign} tanglishMode={tanglishMode} C={C} />
                 <ChordsOnlyBlock
                   lines={block.lines}
                   viewKey={viewKey}
@@ -357,11 +343,10 @@ export function SongDetailScreen({
           if (mode === "chords" && !nashvilleMode) displayText = numbersTaggedToChordsTagged(displayText, viewKey, song.keyQuality);
           const letterSpacing = tanglishLetterSpacing(displayText, tanglishMode);
           displayText = maybeTanglish(displayText, tanglishMode);
-          return keyedBlocks(parseTextIntoBlocks(displayText, true)).map(({ block, key, note }, idx) => (
+          return keyedBlocks(parseTextIntoBlocks(displayText, true)).map(({ block, key }, idx) => (
             <div key={idx} data-section-key={key || undefined} onClick={sectionTap(key)} style={{ position: "relative", cursor: syncRole === "lead" && key ? "pointer" : undefined, marginBottom: 20, paddingTop: idx > 0 ? 16 : 0, borderTop: idx > 0 ? `1px solid ${C.border}` : "none" }}>
               {syncMarker(key)}
               {block.label && <SectionHead label={block.label} size={labelFontSize} textAlign={textAlign} C={C} />}
-                <MdNote note={isVocals ? "" : note} size={labelFontSize} textAlign={textAlign} tanglishMode={tanglishMode} C={C} />
               {isVocals ? (
                 <LyricsText text={block.lines.join("\n")} textAlign={textAlign} fontSize={fontSize} lineHeightMult={lineSpacing} bold={lyricsBold} letterSpacing={letterSpacing} />
               ) : (

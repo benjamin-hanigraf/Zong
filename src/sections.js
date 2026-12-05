@@ -103,6 +103,36 @@ export function tidySections(texts) {
   return { texts: out, changed };
 }
 
+/**
+ * ONE-TIME CONVERSION (remove this function, and its caller in App.jsx, once it has run on every device): a song that kept a
+ * Structure (each section written once, plus an ordered list of the sections to play) becomes a song whose texts carry the sections
+ * in the order they are played, a repeated section written out again each time — as songs worked before Structure existed. Sections
+ * the Structure did not use keep their place after the played ones, so nothing that was written is lost.
+ * `structure` = rows like { s: "Chorus" }. Returns { changed, texts }.
+ */
+export function expandStructure(texts, structure) {
+  const rows = (Array.isArray(structure) ? structure : []).filter((r) => r && normLabel(r.s));
+  if (!rows.length) return { changed: false, texts };
+  const tidy = tidySections(texts).texts;
+  const out = { ...tidy };
+  SECTION_TEXT_KEYS.forEach((k) => {
+    const p = parse(tidy[k]);
+    const first = new Map();
+    p.sections.forEach((sec) => { if (sec.norm && !first.has(sec.norm)) first.set(sec.norm, sec); });
+    const used = new Set();
+    const sections = [];
+    rows.forEach((r) => {
+      const src = first.get(normLabel(r.s));
+      if (!src) return;
+      used.add(src);
+      sections.push({ ...src, body: [...src.body] });
+    });
+    p.sections.forEach((sec) => { if (!used.has(sec)) sections.push(sec); });
+    out[k] = serialize({ pre: p.pre, sections });
+  });
+  return { changed: true, texts: out };
+}
+
 // Longest-common-subsequence alignment of two label lists -> pairs of matching indexes.
 function lcs(a, b) {
   const dp = Array.from({ length: a.length + 1 }, () => new Array(b.length + 1).fill(0));
