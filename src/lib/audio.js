@@ -14,51 +14,149 @@ let __sharedSilentVideoEl = null;
 
 let __audioUnlocked = false;
 
+// (Re)starts the silent video. iOS pauses it whenever the page is hidden, another app takes the audio, or the phone locks; if it
+// stays paused the page's audio session falls back to a category the mute switch and the system can silence at any time.
+function keepSilentVideoPlaying() {
+  const v = __sharedSilentVideoEl;
+  if (!v) return;
+  if (!v.paused && !v.ended) return;
+  try { v.play().catch(() => { }); } catch { }
+}
+
+function createSilentVideo() {
+  const v = document.createElement("video");
+  v.src = SILENT_VIDEO_SRC;
+  // Deliberately NOT muted: iOS only promotes the page's audio session to the "playback" category (which ignores the hardware silent
+  // switch) for an actually-playing, unmuted video element.
+  v.muted = false;
+  v.volume = 0.01;
+  v.loop = true;
+  v.playsInline = true;
+  v.setAttribute("loop", "");
+  v.setAttribute("playsinline", "");
+  v.setAttribute("webkit-playsinline", "");
+  v.style.position = "fixed";
+  v.style.width = "1px";
+  v.style.height = "1px";
+  v.style.opacity = "0";
+  v.style.pointerEvents = "none";
+  v.addEventListener("ended", () => { v.currentTime = 0; v.play().catch(() => { }); });
+  // Something (an interruption, the OS) paused it: bring it straight back while the app is on screen.
+  v.addEventListener("pause", () => { if (document.visibilityState === "visible") setTimeout(keepSilentVideoPlaying, 150); });
+  document.body.appendChild(v);
+  return v;
+}
+
 export function unlockAudioPlayback() {
-  // The native app owns the audio session (AVAudioSession .playback); this
-  // PWA-only workaround would only fight it.
+  // The native app owns the audio session (AVAudioSession .playback); this PWA-only workaround would only fight it.
   if (isNativePlatform()) return;
-  if (__audioUnlocked) return;
-  __audioUnlocked = true;
+  installAudioSafetyNets();
+  try { if (navigator.audioSession) navigator.audioSession.type = "playback"; } catch { }
   try {
-    if (!__sharedSilentVideoEl) {
-      const v = document.createElement("video");
-      v.src = SILENT_VIDEO_SRC;
-      // Deliberately NOT muted: iOS only promotes the page's audio session
-      // to the "playback" category (which ignores the hardware silent
-      // switch) for an actually-playing, unmuted video element. A muted
-      // video doesn't trigger that promotion, so the metronome/piano would
-      // stay silent whenever the phone's silent switch was on — this was
-      // the root cause of audio sometimes not playing.
-      v.muted = false;
-      v.volume = 0.01;
-      v.loop = true;
-      v.playsInline = true;
-      v.setAttribute("loop", "");
-      v.setAttribute("playsinline", "");
-      v.setAttribute("webkit-playsinline", "");
-      v.style.position = "fixed";
-      v.style.width = "1px";
-      v.style.height = "1px";
-      v.style.opacity = "0";
-      v.style.pointerEvents = "none";
-      // Belt-and-braces: if the loop attribute ever fails to hold (some
-      // WebViews drop it after backgrounding/foregrounding), explicitly
-      // restart on "ended" so the audio session never silently drops back
-      // to a category the hardware mute switch can interrupt mid-session.
-      v.addEventListener("ended", () => {
-        v.currentTime = 0;
-        v.play().catch(() => { });
-      });
-      document.body.appendChild(v);
-      __sharedSilentVideoEl = v;
-    }
+    if (!__sharedSilentVideoEl) __sharedSilentVideoEl = createSilentVideo();
     __sharedSilentVideoEl.loop = true;
-    __sharedSilentVideoEl.play().catch(() => { __audioUnlocked = false; });
+    __audioUnlocked = true;
+    keepSilentVideoPlaying();
   } catch {
     __audioUnlocked = false;
   }
 }
+
+/* =========================================================================
+   Keeping the shared AudioContext running
+   iOS suspends or "interrupts" the context for many reasons (a call, a notification, Siri, another app, the screen locking, the silent
+   video being paused) and resume() can even hang forever. Nothing in the app suspends it on purpose any more; instead everything below
+   brings it back: on every touch / key press, whenever the app returns to the screen, on every state change, and from a watchdog that
+   also rebuilds the context if it ever stops advancing.
+   ========================================================================= */
+let _resumeChain = Promise.resolve();
+
+// Resolves true when the context is running. Calls are serialised and each attempt is time-limited, so one hanging resume() can never
+// block the next attempt.
+export function ensureAudioRunning(ctx = getSharedAudioContext(), timeoutMs = 1500) {
+  const attempt = () => {
+    if (!ctx || ctx.state === "closed") return Promise.resolve(false);
+    if (ctx.state === "running") return Promise.resolve(true);
+    return new Promise((resolve) => {
+      const done = () => resolve(ctx.state === "running");
+      const timer = setTimeout(done, timeoutMs);
+      try { ctx.resume().then(() => { clearTimeout(timer); done(); }, () => { clearTimeout(timer); done(); }); }
+      catch { clearTimeout(timer); done(); }
+    });
+  };
+  const run = _resumeChain.then(attempt, attempt);
+  _resumeChain = run.then(() => { }, () => { });
+  return run;
+}
+
+let _installed = false;
+let _lastTick = 0, _lastTime = 0, _stalledTicks = 0;
+const _ctxListeners = new Set();   // called with the new context whenever the shared one is rebuilt
+export const onAudioContextReplaced = (fn) => { _ctxListeners.add(fn); return () => _ctxListeners.delete(fn); };
+
+function wake() {
+  if (document.visibilityState !== "visible") return;
+  keepSilentVideoPlaying();
+  const ctx = _sharedAudioCtx;
+  if (ctx && ctx.state !== "running") ensureAudioRunning(ctx);
+}
+
+function watchdog() {
+  const ctx = _sharedAudioCtx;
+  if (!ctx || document.visibilityState !== "visible") { _stalledTicks = 0; return; }
+  keepSilentVideoPlaying();
+  if (ctx.state !== "running") { _stalledTicks = 0; ensureAudioRunning(ctx); return; }
+  // "running" but the clock isn't moving: the output device has stalled (seen after Bluetooth / route changes on iOS).
+  if (ctx.currentTime === _lastTime && _lastTick) {
+    _stalledTicks++;
+    if (_stalledTicks === 2) { try { ctx.suspend().then(() => ctx.resume()).catch(() => { }); } catch { } }
+    else if (_stalledTicks >= 5) { _stalledTicks = 0; replaceSharedAudioContext(); }
+  } else _stalledTicks = 0;
+  _lastTime = ctx.currentTime;
+  _lastTick = Date.now();
+}
+
+function installAudioSafetyNets() {
+  if (_installed || typeof document === "undefined") return;
+  _installed = true;
+  // Any touch or key press is a user gesture, the one moment iOS always lets audio start again.
+  ["pointerdown", "touchend", "keydown", "click"].forEach((t) => document.addEventListener(t, wake, { capture: true, passive: true }));
+  document.addEventListener("visibilitychange", wake);
+  window.addEventListener("pageshow", wake);
+  window.addEventListener("focus", wake);
+  setInterval(watchdog, 1000);
+}
+
+function replaceSharedAudioContext() {
+  const old = _sharedAudioCtx;
+  _sharedAudioCtx = null;
+  try { old?.close().catch(() => { }); } catch { }
+  const fresh = getSharedAudioContext();
+  ensureAudioRunning(fresh);
+  _ctxListeners.forEach((fn) => { try { fn(fresh); } catch { } });
+}
+
+/* Screen wake lock: auto-lock would otherwise suspend the page (and the sound) mid-song. Several features may hold it at once. */
+const _wakeHolders = new Set();
+let _wakeSentinel = null;
+async function syncWakeLock() {
+  if (typeof navigator === "undefined" || !navigator.wakeLock) return;
+  if (_wakeHolders.size === 0) {
+    const s = _wakeSentinel; _wakeSentinel = null;
+    try { await s?.release(); } catch { }
+    return;
+  }
+  if (_wakeSentinel || document.visibilityState !== "visible") return;
+  try {
+    const s = await navigator.wakeLock.request("screen");
+    if (_wakeHolders.size === 0) { try { await s.release(); } catch { } return; }
+    _wakeSentinel = s;
+    s.addEventListener("release", () => { if (_wakeSentinel === s) _wakeSentinel = null; });
+  } catch { }
+}
+if (typeof document !== "undefined") document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") syncWakeLock(); });
+export const holdWakeLock = (who) => { _wakeHolders.add(who); syncWakeLock(); };
+export const releaseWakeLock = (who) => { _wakeHolders.delete(who); syncWakeLock(); };
 
 /* =========================================================================
    Shared Audio Assets & Loader (Piano samples & Metronome WAVs)
@@ -68,19 +166,18 @@ let _sharedAudioCtx = null;
 export function getSharedAudioContext() {
   if (!_sharedAudioCtx || _sharedAudioCtx.state === "closed") {
     const AudioCtxCls = window.AudioContext || window.webkitAudioContext;
+    try { if (navigator.audioSession) navigator.audioSession.type = "playback"; } catch { }
     try {
       _sharedAudioCtx = new AudioCtxCls({ latencyHint: "interactive", sampleRate: 44100 });
     } catch {
       _sharedAudioCtx = new AudioCtxCls({ latencyHint: "interactive" });
     }
-    // Safety net: whenever iOS interrupts the context and the app is on screen, bring it back.
     const ctx = _sharedAudioCtx;
+    // Whenever the context leaves "running" while the app is on screen, bring it back (also called from the page-level handlers).
     ctx.addEventListener("statechange", () => {
-      if (ctx.state === "interrupted" && document.visibilityState === "visible") ctx.resume().catch(() => { });
+      if (ctx === _sharedAudioCtx && ctx.state !== "running" && ctx.state !== "closed" && document.visibilityState === "visible") ensureAudioRunning(ctx);
     });
-    document.addEventListener("visibilitychange", () => {
-      if (document.visibilityState === "visible" && ctx.state === "interrupted") ctx.resume().catch(() => { });
-    });
+    installAudioSafetyNets();
   }
   return _sharedAudioCtx;
 }
@@ -103,42 +200,36 @@ export let _metronomeBuffers = null;
 // { hi: AudioBuffer, low: AudioBuffer }
 let _audioLoadingPromise = null;
 
+// fetch + decode one file; retried a few times with a growing pause (flaky mobile networks, a service worker mid-update).
+async function fetchDecoded(ctx, url, tries = 3) {
+  for (let i = 0; i < tries; i++) {
+    try {
+      const res = await fetch(url);
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      return await ctx.decodeAudioData(await res.arrayBuffer());
+    } catch {
+      if (i < tries - 1) await new Promise((r) => setTimeout(r, 400 * (i + 1) * (i + 1)));
+    }
+  }
+  return null;
+}
+
 export function loadAudioSamples(ctx) {
   if (_audioLoadingPromise) return _audioLoadingPromise;
   _audioLoadingPromise = (async () => {
-    const pianoPromises = PIANO_SAMPLE_DEFS.map(async ({ name, midi }) => {
-      try {
-        const res = await fetch(`/tones/${name}.mp3`);
-        const ab = await res.arrayBuffer();
-        const buf = await ctx.decodeAudioData(ab);
-        return { name, midi, buf };
-      } catch (err) {
-        return { name, midi, buf: null };
-      }
-    });
-
-    const mHiPromise = fetch("/tones/m_hi.wav")
-      .then(r => r.arrayBuffer())
-      .then(ab => ctx.decodeAudioData(ab))
-      .catch(() => null);
-
-    const mLowPromise = fetch("/tones/m_low.wav")
-      .then(r => r.arrayBuffer())
-      .then(ab => ctx.decodeAudioData(ab))
-      .catch(() => null);
-
     const [pianoResults, mHi, mLow] = await Promise.all([
-      Promise.all(pianoPromises),
-      mHiPromise,
-      mLowPromise,
+      Promise.all(PIANO_SAMPLE_DEFS.map(async ({ name, midi }) => ({ name, midi, buf: await fetchDecoded(ctx, `/tones/${name}.mp3`) }))),
+      fetchDecoded(ctx, "/tones/m_hi.wav"),
+      fetchDecoded(ctx, "/tones/m_low.wav"),
     ]);
-
     const pMap = {};
-    pianoResults.forEach(({ name, midi, buf }) => {
-      if (buf) pMap[name] = { buffer: buf, midi };
-    });
-    _pianoBuffers = pMap;
-    _metronomeBuffers = { hi: mHi, low: mLow };
+    pianoResults.forEach(({ name, midi, buf }) => { if (buf) pMap[name] = { buffer: buf, midi }; });
+    const complete = pianoResults.every((r) => r.buf) && mHi && mLow;
+    // Anything missing: forget this attempt so the next use retries (instead of staying without those sounds until a reload).
+    if (!complete) setTimeout(() => { _audioLoadingPromise = null; }, 0);
+    // Keep whatever did load, and never replace a better earlier result with a worse one.
+    if (!_pianoBuffers || Object.keys(pMap).length >= Object.keys(_pianoBuffers).length) _pianoBuffers = pMap;
+    _metronomeBuffers = { hi: mHi || _metronomeBuffers?.hi || null, low: mLow || _metronomeBuffers?.low || null };
     return { piano: _pianoBuffers, metronome: _metronomeBuffers };
   })();
   return _audioLoadingPromise;

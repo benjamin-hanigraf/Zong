@@ -4,7 +4,7 @@ import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { defaultAccents, getSongAccents, getSongSubdivision, setSongSubdivision } from "./songDevice.js";
 import { parseTimeSig } from "./helpers.js";
 import { stripAltTitle } from "./songText.js";
-import { _metronomeBuffers, getSharedAudioContext, loadAudioSamples, unlockAudioPlayback } from "./audio.js";
+import { _metronomeBuffers, getSharedAudioContext, loadAudioSamples, unlockAudioPlayback, ensureAudioRunning, holdWakeLock, releaseWakeLock } from "./audio.js";
 
 /* =========================================================================
    Metronome engine (drums mode + song-view bottom bar)
@@ -94,6 +94,9 @@ export function useMetronomeEngine(settings) {
   const audioCtxRef = useRef(null);
   const masterCompRef = useRef(null);
   const schedulerRef = useRef(null);
+  const flashTimersRef = useRef(new Set());
+  const startGenRef = useRef(0);       // bumped by every start()/stop(); an older, still-awaiting start() sees it changed and gives up
+  const stuckTicksRef = useRef(0);
   const nextNoteTimeRef = useRef(0);
   const beatRef = useRef(0);
   const tapTimesRef = useRef([]);
@@ -120,7 +123,14 @@ export function useMetronomeEngine(settings) {
   useEffect(() => { subdivisionRef.current = subdivision; }, [subdivision]);
   useEffect(() => { if (settings?.clickTone) clickToneRef.current = settings.clickTone; }, [settings?.clickTone]);
   useEffect(() => { if (settings?.pan) panRef.current = settings.pan; }, [settings?.pan]);
-  useEffect(() => () => clearInterval(schedulerRef.current), []);
+  useEffect(() => () => { clearInterval(schedulerRef.current); schedulerRef.current = null; startGenRef.current++; releaseWakeLock("metronome"); }, []);
+  // Keep the screen awake while the metronome plays (auto-lock would silence it).
+  useEffect(() => {
+    if (isNative) return;
+    const sync = () => (playingStore.value ? holdWakeLock("metronome") : releaseWakeLock("metronome"));
+    sync();
+    return playingStore.subscribe(sync);
+  }, [isNative]);
   const wasPlayingBeforeHideRef = useRef(false);
   useEffect(() => {
     // On native, AVAudioSession + UIBackgroundModes:audio handle background
@@ -129,7 +139,7 @@ export function useMetronomeEngine(settings) {
     const handleVisibility = () => {
       if (document.visibilityState === "hidden") {
         // Screen locked / app backgrounded: cleanly pause the metronome
-        if (schedulerRef.current !== null) {
+        if (schedulerRef.current !== null || playingStore.value) {
           wasPlayingBeforeHideRef.current = true;
           stop();
         } else {
@@ -279,13 +289,36 @@ export function useMetronomeEngine(settings) {
     const state = beatState(beatNum);
     playClick(state, time);   // a silent beat makes no sound, but still blinks
     const delayMs = Math.max(0, (time - ctx.currentTime) * 1000);
-    setTimeout(() => setFlashBeat(beatNum), delayMs);
+    // Tracked so stop() can cancel them: a late timer must not light a beat after the metronome stopped (or restarted).
+    const id = setTimeout(() => {
+      flashTimersRef.current.delete(id);
+      if (schedulerRef.current !== null) setFlashBeat(beatNum);
+    }, delayMs);
+    flashTimersRef.current.add(id);
   };
 
   const scheduler = () => {
-    const ctx = audioCtxRef.current;
+    let ctx = audioCtxRef.current;
     if (!ctx) return;
-    while (nextNoteTimeRef.current < ctx.currentTime + 0.1) {
+    // The shared context was rebuilt (it had stalled): carry on with the new one, same beat.
+    const live = getSharedAudioContext();
+    if (live !== ctx) {
+      ctx = audioCtxRef.current = live;
+      ensureMasterChain(live);
+      nextNoteTimeRef.current = live.currentTime + 0.05;
+    }
+    if (ctx.state !== "running") {
+      // Interrupted / suspended: nothing can play right now, and the clock is frozen, so don't queue anything. Keep trying to wake it;
+      // if it won't come back, say so (the play button turns to "stopped") instead of showing "playing" over silence.
+      stuckTicksRef.current += 1;
+      if (stuckTicksRef.current % 8 === 1) ensureAudioRunning(ctx);
+      if (stuckTicksRef.current > 240) { stuckTicksRef.current = 0; stop(); }
+      return;
+    }
+    stuckTicksRef.current = 0;
+    // The timer was starved (heavy page, throttled tab): skip the beats that are already in the past instead of firing them in a burst.
+    if (nextNoteTimeRef.current < ctx.currentTime - 0.05) nextNoteTimeRef.current = ctx.currentTime + 0.02;
+    while (nextNoteTimeRef.current < ctx.currentTime + 0.2) {
       const beatIndex = beatRef.current;
       const stateNow = beatState(beatIndex);
       const sub = subdivisionRef.current;
@@ -376,29 +409,28 @@ export function useMetronomeEngine(settings) {
     // scheduler tick that fires between stop() and this new start() call.
     clearInterval(schedulerRef.current);
     schedulerRef.current = null;
-    if (!audioCtxRef.current || audioCtxRef.current.state === "closed") {
-      audioCtxRef.current = getSharedAudioContext();
+    const gen = ++startGenRef.current;
+    setPlaying(true);   // instant feedback while the audio wakes up
+    const ctx = getSharedAudioContext();
+    audioCtxRef.current = ctx;
+    // Everything below may take a moment (resume, sample download). If the user tapped stop meanwhile — or start again — this call
+    // is out of date and must not create a scheduler: that was how a second, invisible scheduler could end up running.
+    await ensureAudioRunning(ctx, 2500);
+    if (gen !== startGenRef.current) return;
+    if (!_metronomeBuffers || !_metronomeBuffers.hi || !_metronomeBuffers.low) {
+      // Don't make the first click wait for a slow download for long: the built-in oscillator click covers the gap.
+      await Promise.race([loadAudioSamples(ctx).catch(() => { }), new Promise((r) => setTimeout(r, 1200))]);
+      if (gen !== startGenRef.current) return;
     }
-    if (audioCtxRef.current.state === "suspended" || audioCtxRef.current.state === "interrupted") {
-      await audioCtxRef.current.resume();
-    }
-    if (!_metronomeBuffers) {
-      await loadAudioSamples(audioCtxRef.current).catch(() => { });
-    }
-    audioCtxRef.current.onstatechange = () => {
-      const ctx = audioCtxRef.current;
-      if (!ctx || !schedulerRef.current) return;
-      if ((ctx.state === "suspended" || ctx.state === "interrupted") && document.visibilityState === "visible") {
-        ctx.resume().catch(() => { });
-      }
-    };
-    ensureMasterChain(audioCtxRef.current);
+    const live = getSharedAudioContext();   // may have been rebuilt while waiting
+    audioCtxRef.current = live;
+    ensureMasterChain(live);
     beatRef.current = 0;
-    // A 50ms lead-in ensures any audio still draining from the previous stop
-    // has completely flushed before the first click fires.
-    nextNoteTimeRef.current = audioCtxRef.current.currentTime + 0.05;
+    stuckTicksRef.current = 0;
+    // A 50ms lead-in ensures any audio still draining from the previous stop has completely flushed before the first click fires.
+    nextNoteTimeRef.current = live.currentTime + 0.05;
     schedulerRef.current = setInterval(scheduler, 25);
-    setPlaying(true);
+    scheduler();
   };
   const stop = () => {
     if (isNative) {
@@ -407,8 +439,11 @@ export function useMetronomeEngine(settings) {
       runNativeCommand(() => nativeMetronome.stop());
       return;
     }
+    startGenRef.current++;
     clearInterval(schedulerRef.current);
     schedulerRef.current = null;
+    flashTimersRef.current.forEach((id) => clearTimeout(id));
+    flashTimersRef.current.clear();
     setPlaying(false);
     setFlashBeat(-1);
     const ctx = audioCtxRef.current;
@@ -423,7 +458,8 @@ export function useMetronomeEngine(settings) {
           masterCompRef.current = null;
         }
       } catch { }
-      try { ctx.suspend().catch(() => { }); } catch { }
+      // The context is deliberately left running (not suspended): suspend/resume cycles were what left the shared context — and with it
+      // the piano — stuck silent whenever one of them lost the race against the other.
     }
   };
   const toggle = () => (playingStore.value ? stop() : start());
