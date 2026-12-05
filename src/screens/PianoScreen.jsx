@@ -3,7 +3,7 @@ import { ChevronLeft, ChevronRight, X } from "lucide-react";
 import { isNativePlatform, nativePiano } from "../nativeMetronome";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { FONT } from "../lib/constants.js";
-import { SILENT_VIDEO_SRC, _pianoBuffers, nextNativeNoteId, findNearestPianoSample, getSharedAudioContext, loadAudioSamples, loadPadSamples, padSamplesReady, findNearestPadSample, PAD_LOOP, unlockAudioPlayback } from "../lib/audio.js";
+import { SILENT_VIDEO_SRC, _pianoBuffers, nextNativeNoteId, findNearestPianoSample, getSharedAudioContext, loadAudioSamples, loadPadSamples, padSamplesReady, findNearestPadSample, PAD_LOOP, unlockAudioPlayback, ensureAudioRunning, holdWakeLock, releaseWakeLock } from "../lib/audio.js";
 import { LandscapeLock } from "../components/LandscapeLock.jsx";
 import { ChordJoystick } from "../components/ChordJoystick.jsx";
 import { ALL_KEYS, padLevels, padSampleNotes, padVoicing, plainPadSpec } from "../lib/chords.js";
@@ -107,7 +107,7 @@ export function PianoScreen({ C, mode, loadedQuality, onQualityChange, highlight
     // iOS can leave the context "interrupted" (not just "suspended") after another audio
     // session — e.g. the native metronome, a call, a notification — took the output.
     // Resume from either state, otherwise the piano stays silent until iOS recovers by itself.
-    if (ctx.state !== "running") ctx.resume().catch(() => { });
+    if (ctx.state !== "running") ensureAudioRunning(ctx);
     if (!videoUnlockedRef.current && silentVideoRef.current) {
       videoUnlockedRef.current = true;
       silentVideoRef.current.play().catch(() => { videoUnlockedRef.current = false; });
@@ -132,6 +132,8 @@ export function PianoScreen({ C, mode, loadedQuality, onQualityChange, highlight
     const ctx = ensureCtx();
     if (!_pianoBuffers || Object.keys(_pianoBuffers).length === 0) loadAudioSamples(ctx).catch(() => { });
     loadPadSamples(ctx).catch(() => { });
+    holdWakeLock("piano");   // keep the screen on while the piano is open
+    return () => releaseWakeLock("piano");
   }, []);
   const nativePadReady = useRef(false);   // the iOS engine has loaded the warm-pad samples
 
@@ -438,8 +440,7 @@ export function PianoScreen({ C, mode, loadedQuality, onQualityChange, highlight
       });
       activeRef.current.clear();
       if (isNativePlatform()) { nativePiano.allOff(); return; }
-      const ctx = getSharedAudioContext();
-      if (ctx && ctx.state === "running") ctx.suspend().catch(() => { });
+      // Not suspended on purpose: the context is shared with the metronome, and a suspend that races a resume leaves it silent.
     };
 
     window.addEventListener("pointermove", handleMove, { passive: false });
