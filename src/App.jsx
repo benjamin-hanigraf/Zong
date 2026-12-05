@@ -583,6 +583,15 @@ function AppInner() {
   }, []);
 
   const flash = (msg) => { setToastMsg(msg); setTimeout(() => setToastMsg(""), 2000); };
+  // After the app reloaded itself onto a new version (see main.jsx), say so once.
+  useEffect(() => {
+    try {
+      if (localStorage.getItem("zong:updated") !== "1") return undefined;
+      localStorage.removeItem("zong:updated");
+    } catch { return undefined; }
+    const t = setTimeout(() => { setToastMsg("Updated to the latest version"); setTimeout(() => setToastMsg(""), 2600); }, 600);
+    return () => clearTimeout(t);
+  }, []);
 
   const stageSetlist = draftSetlist || (stageIndex !== null ? setlists[stageIndex] : null);
   const viewingSong = viewing ? songs.find((s) => s.id === viewing.songId) : null;
