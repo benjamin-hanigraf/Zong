@@ -9,7 +9,12 @@ if ('serviceWorker' in navigator) {
   const hadController = !!navigator.serviceWorker.controller
   const startedAt = Date.now()
   let reloading = false
-  const reload = () => { if (!reloading) { reloading = true; location.reload() } }
+  const reload = () => {
+    if (reloading) return
+    reloading = true
+    try { localStorage.setItem('zong:updated', '1') } catch { }   // the app says "Updated" once it has reloaded
+    location.reload()
+  }
   navigator.serviceWorker.addEventListener('controllerchange', () => {
     if (!hadController) return                       // first install, nothing stale to replace
     // Right after launch nothing is in progress, so reload now; otherwise wait until the app is backgrounded
