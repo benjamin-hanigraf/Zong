@@ -1,4 +1,5 @@
 // Setlists list and the setlist editor.
+import { textSearchScore } from "../lib/fuzzySearch.js";
 import { ChevronLeft, Pencil, Plus, Search, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { useKeys } from "../lib/keys.js";
@@ -133,11 +134,11 @@ export function SetlistStageScreen({ setlist, songs, onBack, onCommit, onUpdateS
     return () => { window.removeEventListener("mousemove", onMouseMove); window.removeEventListener("mouseup", onMouseUp); };
   });
 
-  const bottomInset = "calc(55px + max(36px, 8px + var(--safe-bottom)))";
+  const bottomInset = "var(--nav-h)";
   useKeys({ rootRef: stageRoot, escape: () => onBack() });
 
   return (
-    <div ref={stageRoot} style={{ position: "fixed", top: 0, left: 0, right: 0, bottom: bottomInset, background: C.bg, color: C.text, fontFamily: FONT, zIndex: 80, display: "flex", flexDirection: "column", paddingTop: "var(--safe-top)", boxSizing: "border-box", transform: `translateX(${dragX}px)`, transition: leaving ? "transform 200ms ease-out" : dragX === 0 ? "transform 200ms ease" : "none" }} {...handlers}>
+    <div ref={stageRoot} style={{ position: "fixed", top: 0, left: 0, right: 0, bottom: bottomInset, background: C.bg, color: C.text, fontFamily: FONT, zIndex: 80, display: "flex", flexDirection: "column", paddingTop: "var(--safe-top)", paddingLeft: "var(--safe-left)", paddingRight: "var(--safe-right)", boxSizing: "border-box", transform: `translateX(${dragX}px)`, transition: leaving ? "transform 200ms ease-out" : dragX === 0 ? "transform 200ms ease" : "none" }} {...handlers}>
       <div style={{ padding: "16px 16px 12px", display: "flex", alignItems: "center", gap: 6 }}>
         <button onClick={onBack} aria-label="Back" style={{ width: 34, height: 34, display: "flex", alignItems: "center", justifyContent: "center", background: "none", border: "none", color: C.textMuted, flexShrink: 0 }}><ChevronLeft size={22} /></button>
         {editingName ? (
@@ -223,7 +224,7 @@ export function SetlistsScreen({ setlists, onOpenStage, onCreate, onDelete, C })
   const [query, setQuery] = useState("");
   const [openSwipeId, setOpenSwipeId] = useState(null);
   const keyboardInset = useKeyboardInset();
-  const filtered = setlists.filter((sl) => sl.name.toLowerCase().includes(query.toLowerCase()));
+  const filtered = setlists.filter((sl) => textSearchScore(sl.name, query) > 0);
 
   // Sort setlists by last added or last opened first
   const sorted = [...filtered].sort((a, b) => {

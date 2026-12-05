@@ -28,6 +28,9 @@ const BLACK_KEYS = [
   { name: "A#", semitone: 10, afterWhiteIndex: 5 },
 ];
 
+// Chord piano loudness: 1.5 = 50 % more volume than before (see ensureCtx).
+const PIANO_BOOST = 1.5;
+
 export function PianoScreen({ C, mode, loadedQuality, onQualityChange, highlightSemitone = null, joystickOn = false, onJoystickToggle, joystickRemote = null, joystickKey = null, onJoystickState, onLeaveStage }) {
   const [octaveStart, setOctaveStartState] = useState(4);
   const octaveStartRef = useRef(4);
@@ -85,16 +88,21 @@ export function PianoScreen({ C, mode, loadedQuality, onQualityChange, highlight
       comp.ratio.setValueAtTime(3.0, ctx.currentTime);
       comp.attack.setValueAtTime(0.006, ctx.currentTime);
       comp.release.setValueAtTime(0.22, ctx.currentTime);
-      // A brick-wall limiter after the compressor: lets the chords run louder without the phone speaker crackling.
+      // Overall loudness: a clean gain AFTER the compressor, so the chords are 50 % louder (x1.5) while the compressor works on them
+      // exactly as before (same tone, no extra pumping).
+      const boost = ctx.createGain();
+      boost.gain.setValueAtTime(PIANO_BOOST, ctx.currentTime);
+      // A brick-wall limiter at the end: keeps peaks just under full scale so the louder chords never crackle.
       const limiter = ctx.createDynamicsCompressor();
-      limiter.threshold.setValueAtTime(-3, ctx.currentTime);
-      limiter.knee.setValueAtTime(3, ctx.currentTime);
+      limiter.threshold.setValueAtTime(-2, ctx.currentTime);
+      limiter.knee.setValueAtTime(1, ctx.currentTime);
       limiter.ratio.setValueAtTime(20, ctx.currentTime);
       limiter.attack.setValueAtTime(0.002, ctx.currentTime);
       limiter.release.setValueAtTime(0.1, ctx.currentTime);
-      comp.connect(limiter);
+      comp.connect(boost);
+      boost.connect(limiter);
       limiter.connect(ctx.destination);
-      masterCompRef.current = comp;
+      masterCompRef.current = comp;   // every voice connects here
     }
     // iOS can leave the context "interrupted" (not just "suspended") after another audio
     // session — e.g. the native metronome, a call, a notification — took the output.
@@ -346,6 +354,9 @@ export function PianoScreen({ C, mode, loadedQuality, onQualityChange, highlight
   };
 
   const paintKeyRef = useRef(null);
+  const recentlyEndedRef = useRef(null);   // { semitone, at } of a key finger the system cancelled
+  const heldSnapRef = useRef(null);        // key held at the moment the Chords button was touched
+  const wheelsHandledRef = useRef(false);
   const paintKey = (keyEl, pressed) => {
     if (!keyEl) return;
     const isBlack = keyEl.dataset.black === "1";
@@ -412,6 +423,8 @@ export function PianoScreen({ C, mode, loadedQuality, onQualityChange, highlight
     const handleUp = (e) => {
       const entry = activeRef.current.get(e.pointerId);
       if (!entry) return;
+      // iOS can cancel the held finger the instant a second finger lands; remember it so the Chords button can still pick the key up.
+      if (e.type === "pointercancel" && entry.semitone != null) recentlyEndedRef.current = { semitone: entry.semitone, at: performance.now() };
       paintKeyRef.current(entry.keyEl, false);
       stopEntry(entry);
       activeRef.current.delete(e.pointerId);
@@ -555,17 +568,39 @@ export function PianoScreen({ C, mode, loadedQuality, onQualityChange, highlight
 
   // The title bar's toggle. Going to the chord wheels while a key is held down with another finger: that key (Major) is loaded
   // into the wheels, and the held note stops (the keys are about to go away).
+  const heldNow = () => {
+    let held = null;
+    activeRef.current.forEach((entry) => { if (entry.semitone != null) held = entry.semitone; });
+    return held;
+  };
   const toggleChordWheels = () => {
     if (joystick) { onJoystickToggle?.(); return; }
-    let held = null;
+    // Prefer what was held when the button was first touched (a second finger can lift or be cancelled the key finger before the tap completes).
+    const held = heldNow() ?? heldSnapRef.current;
+    heldSnapRef.current = null;
     activeRef.current.forEach((entry) => {
-      if (entry.semitone != null) held = entry.semitone;
       if (entry.padVoice) stopPadChord(entry.padVoice);
       else if (entry.voice) releaseVoice(entry.voice);
       paintKeyRef.current?.(entry.keyEl, false);
     });
     activeRef.current.clear();
     onJoystickToggle?.(held == null ? null : { key: ALL_KEYS[held], quality: "Major" });
+  };
+  // Touch the button with a second finger: snapshot the held key right away, and switch on release of that touch. iOS does not
+  // always deliver a click while another finger is down, so the switch cannot depend on one.
+  const wheelsPointerDown = () => {
+    wheelsHandledRef.current = false;
+    const ended = recentlyEndedRef.current;
+    heldSnapRef.current = heldNow() ?? (ended && performance.now() - ended.at < 400 ? ended.semitone : null);
+  };
+  const wheelsPointerUp = () => {
+    if (wheelsHandledRef.current) return;
+    wheelsHandledRef.current = true;
+    toggleChordWheels();
+  };
+  const wheelsClick = () => {
+    if (wheelsHandledRef.current) { wheelsHandledRef.current = false; return; }   // already switched on pointer release
+    toggleChordWheels();                                                         // keyboard (Enter / Space)
   };
 
   const pianoBody = (
@@ -577,7 +612,7 @@ export function PianoScreen({ C, mode, loadedQuality, onQualityChange, highlight
             {isVocals || joystick ? "Chords" : "Piano"}
           </div>
           {mode === "chords" && !followingJoystick && (
-            <button onClick={toggleChordWheels} aria-label={joystick ? "Back to the piano keys" : "Chord wheels"} title={joystick ? "Piano keys" : "Chord wheels"} style={{
+            <button onPointerDown={wheelsPointerDown} onPointerUp={wheelsPointerUp} onClick={wheelsClick} aria-label={joystick ? "Back to the piano keys" : "Chord wheels"} title={joystick ? "Piano keys" : "Chord wheels"} style={{
               border: "none", background: "transparent", padding: "12px 10px", margin: "-12px -10px", cursor: "pointer",
               color: C.accent, display: "flex", alignItems: "center", justifyContent: "center",
             }}>

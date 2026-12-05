@@ -456,7 +456,8 @@ private final class SynthCore {
 
         // Master compressor (matches the Web Audio DynamicsCompressor settings used by the web piano,
         // including its automatic make-up gain of about +4.8 dB).
-        let threshold: Float = -12, knee: Float = 8, ratio: Float = 3, makeup: Float = 1.74
+        // x1.5 louder overall (the web piano's PIANO_BOOST), applied after the compression so the tone stays the same; softCeiling below keeps peaks under full scale.
+        let threshold: Float = -12, knee: Float = 8, ratio: Float = 3, makeup: Float = 1.74 * 1.5
         for i in 0..<frames {
             let level = max(abs(left[i]), abs(right[i]))
             detector += (level > detector ? attackCoef : releaseCoef) * (level - detector)

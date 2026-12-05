@@ -6,7 +6,7 @@ import { MetronomeIcon, PianoIcon } from "./shared.jsx";
 export function Toast({ message, C }) {
   if (!message) return null;
   return (
-    <div style={{ position: "fixed", left: "50%", transform: "translateX(-50%)", bottom: "calc(55px + max(36px, 8px + var(--safe-bottom)) + 16px)", background: C.surface3, border: `1px solid ${C.borderStrong}`, padding: "10px 18px", borderRadius: 999, fontSize: 13.5, fontWeight: 600, zIndex: 300, whiteSpace: "nowrap", boxShadow: "0 8px 24px rgba(0,0,0,0.5)" }}>
+    <div style={{ position: "fixed", left: "50%", transform: "translateX(-50%)", bottom: "calc(var(--nav-h) + 16px)", background: C.surface3, border: `1px solid ${C.borderStrong}`, padding: "10px 18px", borderRadius: 999, fontSize: 13.5, fontWeight: 600, zIndex: 300, whiteSpace: "nowrap", boxShadow: "0 8px 24px rgba(0,0,0,0.5)" }}>
       {message}
     </div>
   );
@@ -16,8 +16,8 @@ export function BottomNav({ active, onChange, mode, C }) {
   const firstTab = mode === "drums" ? { id: "practice", label: "Metronome", icon: MetronomeIcon } : { id: "practice", label: "Piano", icon: PianoIcon };
   const items = [firstTab, { id: "songs", label: "Songs", icon: ListMusic }, { id: "setlists", label: "Setlists", icon: Layers }, { id: "settings", label: "Settings", icon: SettingsIcon }];
   return (
-    <div style={{ position: "fixed", bottom: 0, left: 0, right: 0, zIndex: 30 }}>
-      <div style={{ display: "flex", background: C.bg, paddingTop: 18, paddingBottom: "max(36px, calc(8px + var(--safe-bottom)))" }}>
+    <div style={{ position: "fixed", bottom: 0, left: 0, right: 0, zIndex: 30, background: C.bg }}>
+      <div style={{ display: "flex", background: C.bg, paddingTop: "var(--nav-pt)", paddingBottom: "var(--nav-pb)", paddingLeft: "var(--safe-left)", paddingRight: "var(--safe-right)" }}>
         {items.map(({ id, label, icon: Icon }, index) => {
           const isActive = active === id;
           const isPiano = Icon === PianoIcon;

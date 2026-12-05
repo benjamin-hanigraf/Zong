@@ -15,6 +15,34 @@
   --safe-right: env(safe-area-inset-right, 0px);
 }
 
+html {
+  /* Without this iOS Safari inflates text when the phone turns sideways. */
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+}
+
+/* The bottom bar: top padding + icon row (37px) + bottom padding. It gets slimmer on short screens (a phone on its side, or a small
+   phone like the iPhone SE / 6s) so the page keeps its room; --nav-h is what every page leaves free at the bottom. */
+:root {
+  --nav-pt: 18px;
+  --nav-pb: max(36px, calc(8px + var(--safe-bottom)));
+}
+@media (max-height: 700px) {
+  :root {
+    --nav-pt: 10px;
+    --nav-pb: max(14px, calc(8px + var(--safe-bottom)));
+  }
+}
+@media (max-height: 500px) {
+  :root {
+    --nav-pt: 6px;
+    --nav-pb: max(4px, var(--safe-bottom));
+  }
+}
+:root {
+  --nav-h: calc(var(--nav-pt) + 37px + var(--nav-pb));
+}
+
 html, body {
   margin: 0;
   padding: 0;

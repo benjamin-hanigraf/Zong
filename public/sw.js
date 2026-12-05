@@ -6,8 +6,10 @@
  *    the new worker activates immediately on all platforms.
  *  - On activate: delete old caches so stale bundles never block startup.
  *  - On fetch (GET only):
- *      1. HTML navigation → serve the shell from cache, update in background
- *         (stale-while-revalidate) so the app opens instantly every time.
+ *      1. HTML navigation → network-first (3s timeout), falling back to the
+ *         cached shell when offline/slow. The shell always references the newest
+ *         hashed bundles, so every repo update reaches installed PWAs on the
+ *         next launch with no manual cache bump.
  *      2. Same-origin JS/CSS/font assets → cache-first with network fallback
  *         so the main bundle is served from cache after the first visit,
  *         preventing the "stuck before opening" freeze on slow connections.
@@ -17,7 +19,7 @@
  * Bump CACHE_VERSION when you deploy a new build to force cache refresh.
  */
 
-const CACHE_VERSION = 'zong-v4';
+const CACHE_VERSION = 'zong-v6';
 const SHELL_CACHE   = `${CACHE_VERSION}-shell`;
 const ASSET_CACHE   = `${CACHE_VERSION}-assets`;
 
@@ -71,18 +73,23 @@ self.addEventListener('fetch', (event) => {
   const isSameOrigin = url.origin === self.location.origin;
   if (!isSameOrigin) return;
 
-  // ── HTML navigation: stale-while-revalidate ─────────────────────────────
+  // ── HTML navigation: network-first, cache fallback ──────────────────────
   if (request.mode === 'navigate') {
     event.respondWith(
       caches.open(SHELL_CACHE).then(async (cache) => {
-        const cached = await cache.match('/index.html');
-        // Kick off a background refresh regardless
-        const networkFetch = fetch(request).then((res) => {
-          if (res.ok) cache.put('/index.html', res.clone());
+        // Always ask the network for the newest shell; the copy is kept for offline use. If the network is slower than 3 s the
+        // cached copy opens the app now, and the download still finishes in the background for next time.
+        const network = fetch(request.url, { cache: 'no-store', credentials: 'same-origin' }).then((res) => {
+          if (!res.ok) throw new Error('bad status');
+          cache.put('/index.html', res.clone());
           return res;
-        }).catch(() => null);
-        // Return cached shell immediately if available; otherwise wait for network
-        return cached || networkFetch || caches.match('/index.html');
+        });
+        network.catch(() => { });
+        try {
+          return await Promise.race([network, new Promise((_, rej) => setTimeout(() => rej(new Error('timeout')), 3000))]);
+        } catch {
+          return (await cache.match('/index.html')) || network.catch(() => Response.error());
+        }
       })
     );
     return;
