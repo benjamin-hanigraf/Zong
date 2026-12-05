@@ -19,7 +19,7 @@
  * Bump CACHE_VERSION when you deploy a new build to force cache refresh.
  */
 
-const CACHE_VERSION = 'zong-v5';
+const CACHE_VERSION = 'zong-v6';
 const SHELL_CACHE   = `${CACHE_VERSION}-shell`;
 const ASSET_CACHE   = `${CACHE_VERSION}-assets`;
 
@@ -77,15 +77,18 @@ self.addEventListener('fetch', (event) => {
   if (request.mode === 'navigate') {
     event.respondWith(
       caches.open(SHELL_CACHE).then(async (cache) => {
+        // Always ask the network for the newest shell; the copy is kept for offline use. If the network is slower than 3 s the
+        // cached copy opens the app now, and the download still finishes in the background for next time.
+        const network = fetch(request.url, { cache: 'no-store', credentials: 'same-origin' }).then((res) => {
+          if (!res.ok) throw new Error('bad status');
+          cache.put('/index.html', res.clone());
+          return res;
+        });
+        network.catch(() => { });
         try {
-          const res = await Promise.race([
-            fetch(request, { cache: 'no-store' }),
-            new Promise((_, rej) => setTimeout(() => rej(new Error('timeout')), 3000)),
-          ]);
-          if (res.ok) { cache.put('/index.html', res.clone()); return res; }
-          throw new Error('bad status');
+          return await Promise.race([network, new Promise((_, rej) => setTimeout(() => rej(new Error('timeout')), 3000))]);
         } catch {
-          return (await cache.match('/index.html')) || Response.error();
+          return (await cache.match('/index.html')) || network.catch(() => Response.error());
         }
       })
     );

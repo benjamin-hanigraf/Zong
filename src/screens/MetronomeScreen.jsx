@@ -68,9 +68,21 @@ export function MetronomeScreen({ engine, onUpdateSongAccents, onUpdateSongSubdi
   };
   const sideBySide = box.w > box.h;
   const compact = box.h < 640;
-  const knobSize = Math.round(sideBySide
-    ? Math.max(120, Math.min(268, box.h - 28, box.w - 380))
-    : Math.max(150, Math.min(268, box.w - 40, box.h - (compact ? 250 : 330))));
+  // The dial takes whatever room is left once the title, tempo and buttons have theirs: it is measured, never guessed, so a long
+  // song title or a small screen (iPhone SE / 6s) can never squash it or push the buttons under the bottom bar.
+  const [slot, setSlot] = useState({ w: 268, h: 268 });
+  const slotObserver = useRef(null);
+  const setSlotEl = (el) => {
+    slotObserver.current?.disconnect();
+    slotObserver.current = null;
+    if (!el) return;
+    const measure = () => setSlot((v) => (v.w === el.clientWidth && v.h === el.clientHeight ? v : { w: el.clientWidth, h: el.clientHeight }));
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    slotObserver.current = ro;
+  };
+  const knobSize = Math.round(Math.max(110, Math.min(268, slot.w - 4, slot.h - 4)));
   const pad = sideBySide ? "12px 20px" : compact ? "20px 20px 14px" : "50px 20px 24px";
   const column = { display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "space-between", gap: sideBySide ? 14 : 0, minWidth: 0 };
 
@@ -84,7 +96,7 @@ export function MetronomeScreen({ engine, onUpdateSongAccents, onUpdateSongSubdi
         style={{ textAlign: "center", minHeight: 44, display: "flex", flexDirection: "column", justifyContent: "center", cursor: "pointer", maxWidth: 260, flexShrink: 0 }}>
         {loadedSong ? (
           <>
-            <div style={{ fontSize: 22, fontWeight: 700, lineHeight: 1.45, whiteSpace: "normal", wordBreak: "break-word" }}><Tamil>{stripAltTitle(loadedSong.title)}</Tamil></div>
+            <div style={{ fontSize: 22, fontWeight: 700, lineHeight: 1.45, whiteSpace: "normal", wordBreak: "break-word", display: "-webkit-box", WebkitBoxOrient: "vertical", WebkitLineClamp: 3, overflow: "hidden" }}><Tamil>{stripAltTitle(loadedSong.title)}</Tamil></div>
             <div style={{ fontSize: 13, color: C.textMuted, marginTop: 10 }}>{loadedSong.artist}</div>
           </>
         ) : (
@@ -129,7 +141,7 @@ export function MetronomeScreen({ engine, onUpdateSongAccents, onUpdateSongSubdi
         </button>
       </div>
           </div>
-      <div style={{ flexShrink: 0 }}><Knob value={bpm} onChange={(v) => setBpm(v, true)} size={knobSize} onToggle={toggle} C={C} /></div>
+      <div ref={setSlotEl} style={{ flex: "1 1 0", minWidth: 0, minHeight: 0, alignSelf: "stretch", display: "flex", alignItems: "center", justifyContent: "center" }}><div style={{ flexShrink: 0 }}><Knob value={bpm} onChange={(v) => setBpm(v, true)} size={knobSize} onToggle={toggle} C={C} /></div></div>
 
         </>
       ) : (
@@ -139,7 +151,7 @@ export function MetronomeScreen({ engine, onUpdateSongAccents, onUpdateSongSubdi
         style={{ textAlign: "center", minHeight: 44, display: "flex", flexDirection: "column", justifyContent: "center", cursor: "pointer", maxWidth: 260, flexShrink: 0 }}>
         {loadedSong ? (
           <>
-            <div style={{ fontSize: 22, fontWeight: 700, lineHeight: 1.45, whiteSpace: "normal", wordBreak: "break-word" }}><Tamil>{stripAltTitle(loadedSong.title)}</Tamil></div>
+            <div style={{ fontSize: 22, fontWeight: 700, lineHeight: 1.45, whiteSpace: "normal", wordBreak: "break-word", display: "-webkit-box", WebkitBoxOrient: "vertical", WebkitLineClamp: 3, overflow: "hidden" }}><Tamil>{stripAltTitle(loadedSong.title)}</Tamil></div>
             <div style={{ fontSize: 13, color: C.textMuted, marginTop: 10 }}>{loadedSong.artist}</div>
           </>
         ) : (
@@ -174,7 +186,7 @@ export function MetronomeScreen({ engine, onUpdateSongAccents, onUpdateSongSubdi
         <BeatAccentControl count={(timeSig.beats === 6 && timeSig.unit === 8) ? 4 : timeSig.beats} accents={engine.shownAccents} onChange={changeAccents} onToggleMuted={engine.toggleMuted} C={C} />
       </div>
 
-      <div style={{ flexShrink: 0 }}><Knob value={bpm} onChange={(v) => setBpm(v, true)} size={knobSize} onToggle={toggle} C={C} /></div>
+      <div ref={setSlotEl} style={{ flex: "1 1 0", minWidth: 0, minHeight: 0, alignSelf: "stretch", display: "flex", alignItems: "center", justifyContent: "center" }}><div style={{ flexShrink: 0 }}><Knob value={bpm} onChange={(v) => setBpm(v, true)} size={knobSize} onToggle={toggle} C={C} /></div></div>
 
       <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 10, width: "100%", maxWidth: 320 }}>
         <TimeSigPicker value={timeSig} onChange={setTimeSig} fullWidth height={58} style={{ width: "100%" }} C={C} />
