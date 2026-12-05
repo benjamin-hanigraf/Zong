@@ -1,7 +1,6 @@
 // Add / Edit song form, including the section text boxes and shared-section syncing.
-import { ChevronDown, ChevronLeft, Copy, GripVertical, Plus, Trash2, X } from "lucide-react";
-import { normLabel, reconcileAfterEdit, sectionList } from "../sections.js";
-import { applySectionChanges, cleanStructure } from "../lib/structure.js";
+import { ChevronLeft, Copy, Trash2 } from "lucide-react";
+import { reconcileAfterEdit } from "../sections.js";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useKeys } from "../lib/keys.js";
 import { FONT, LANGUAGES } from "../lib/constants.js";
@@ -12,7 +11,7 @@ import { SECTION_TABS, drumsFromEditor, drumsToEditor, migrateSongShape } from "
 import { autoBracketNumbers, chordsTaggedToNumbersTagged } from "../lib/chords.js";
 import { scrollFieldIntoView, uiFrame, useKeyboardInset } from "../lib/viewport.js";
 import { useEdgeSwipeBack } from "../lib/swipe.js";
-import { AccidentalButton, ClearableInput, Field, NaturalDropdown, OptionDropdown, TabSelect, TimeSigPicker } from "../components/shared.jsx";
+import { AccidentalButton, ClearableInput, Field, NaturalDropdown, TabSelect, TimeSigPicker } from "../components/shared.jsx";
 import { ConfirmDialog, NoticeDialog } from "../components/dialogs.jsx";
 
 // Where the caret sits inside a textarea, measured on an off-screen copy of it (the only
@@ -144,17 +143,10 @@ export function SongForm({ initial, seed, onSave, onCancel, onDelete, onDuplicat
   // of the last such sync, which is what the edit is measured against.
   const sectionBase = useRef({ lyrics: lyricsText, chords: chordsText, chart: chartText, drums: drumsText });
   const [sectionNotice, setSectionNotice] = useState(null);
-  // Structure: the order the sections are played in, each step with an MD note (collapsed until opened).
-  const [structure, setStructure] = useState(() => cleanStructure(initial?.structure).map((r, i) => ({ ...r, id: `r${i}` })));
-  const [structureOpen, setStructureOpen] = useState(false);
-  const nextRowId = useRef(1000);
   const syncSections = (editedKey) => {
     const now = { lyrics: lyricsText, chords: chordsText, chart: chartText, drums: drumsText };
     const res = reconcileAfterEdit(sectionBase.current, now, editedKey);
     if (res.error) { setSectionNotice(res.error); return null; }
-    // A renamed section keeps its Structure rows; a removed one loses them.
-    const present = new Set(sectionList(res.texts.lyrics).map((e) => normLabel(e.label)));
-    setStructure((rows) => applySectionChanges(rows, res.changes, present));
     if (res.texts.lyrics !== lyricsText) setLyricsText(res.texts.lyrics);
     if (res.texts.chords !== chordsText) setChordsText(res.texts.chords);
     if (res.texts.chart !== chartText) setChartText(res.texts.chart);
@@ -212,11 +204,11 @@ export function SongForm({ initial, seed, onSave, onCancel, onDelete, onDuplicat
       title: cleanTitle, artist: cleanArtist, tempo: tempo === "" ? "" : Number(tempo), timeSignature: formatTimeSig(timeSig),
       key: savedKey, keyQuality, language, description, accents, subdivision,
       lyricsText: synced.lyrics, chordsText: normalizedChordsText, chartText: synced.chart, drumsText: drumsFromEditor(synced.drums),
-      structure: cleanStructure(structure),
+      structure: [],
     });
   };
   // Save only lights up once something differs from the values the form opened with.
-  const formSnapshot = JSON.stringify([title, artist, tempo, timeSig, keyNatural, keyAccidental, keyQuality, language, description, lyricsText, chordsText, chartText, drumsText, accents, subdivision, structure.map((r) => [r.s, r.n])]);
+  const formSnapshot = JSON.stringify([title, artist, tempo, timeSig, keyNatural, keyAccidental, keyQuality, language, description, lyricsText, chordsText, chartText, drumsText, accents, subdivision]);
   const openedSnapshot = useRef(formSnapshot);
   const canSave = title.trim().length > 0 && formSnapshot !== openedSnapshot.current;
   // Esc leaves (asking first when there are unsaved changes); Enter / Ctrl+S saves; Tab stays in the form.
@@ -232,115 +224,6 @@ export function SongForm({ initial, seed, onSave, onCancel, onDelete, onDuplicat
     chords: "-Verse\n1 4 5\n-Chorus\n…",
     chart: "-Verse\n[C]First line [G]of lyrics\n-Chorus\n…",
     drums: "-Verse\nKick [First line of lyrics]\nSnare [Second line]\n-Chorus\n…",
-  };
-
-  // The sections a Structure row can pick: every section named in any of the texts (the one being typed in included).
-  const sectionOptions = (() => {
-    const seen = new Set();
-    const out = [];
-    [activeSectionValue, lyricsText, chordsText, chartText, drumsText].forEach((t) => sectionList(t).forEach(({ label }) => {
-      const n = normLabel(label);
-      if (n && !seen.has(n)) { seen.add(n); out.push({ id: label, label }); }
-    }));
-    return out;
-  })();
-  // Editing a section's heading (a letter, or only its case) renames the Structure rows that use it, as you type.
-  const followHeadingEdit = (before, after) => {
-    const was = sectionList(before);
-    const now = sectionList(after);
-    if (was.length !== now.length) return;   // a heading was added or removed: handled when the text is synced
-    const renames = was.map((w, i) => ({ from: w.label, to: now[i].label })).filter((r) => r.from !== r.to);
-    if (!renames.length) return;
-    setStructure((rows) => rows.map((r) => {
-      const hit = renames.find((x) => normLabel(x.from) === normLabel(r.s));
-      return hit ? { ...r, s: hit.to } : r;
-    }));
-  };
-  const setRow = (id, patch) => setStructure((rows) => rows.map((r) => (r.id === id ? { ...r, ...patch } : r)));
-  const addRow = () => setStructure((rows) => [...rows, { id: `n${nextRowId.current++}`, s: "", n: "" }]);
-  const removeRow = (id) => setStructure((rows) => rows.filter((r) => r.id !== id));
-  // Rows are moved by holding the dots at their left edge. The row follows the finger (or cursor); the rows it passes slide aside,
-  // and nothing is reordered until it is let go — so nothing re-renders or flickers while it moves.
-  const rowRefs = useRef({});
-  const handleRefs = useRef({});
-  const refocusRow = useRef(null);
-  // Keyboard: with the dots in focus, ↑ ↓ move the row one place (the focus follows it).
-  const moveRowByKey = (e, id) => {
-    if (e.key !== "ArrowUp" && e.key !== "ArrowDown") return;
-    e.preventDefault();
-    const from = structure.findIndex((r) => r.id === id);
-    const to = from + (e.key === "ArrowUp" ? -1 : 1);
-    if (to < 0 || to >= structure.length) return;
-    refocusRow.current = id;
-    setStructure((rows) => { const next = [...rows]; const [m] = next.splice(from, 1); next.splice(to, 0, m); return next; });
-  };
-  useEffect(() => { if (refocusRow.current) { handleRefs.current[refocusRow.current]?.focus(); refocusRow.current = null; } }, [structure]);
-  const [drag, setDrag] = useState(null);   // { id, from, to, dy } while a row is held
-  const dragRef = useRef(null);
-  const ROW_GAP = 8;
-  const startDrag = (e, id) => {
-    e.preventDefault();
-    const scroller = formRoot.current;
-    const ids = structure.map((r) => r.id);
-    const rects = ids.map((rid) => rowRefs.current[rid]?.getBoundingClientRect());
-    if (!scroller || rects.some((r) => !r)) return;
-    const from = ids.indexOf(id);
-    dragRef.current = { id, from, startY: e.clientY, startScroll: scroller.scrollTop, tops: rects.map((r) => r.top + scroller.scrollTop), hs: rects.map((r) => r.height), lastY: e.clientY };
-    setDrag({ id, from, to: from, dy: 0 });
-  };
-  const updateDrag = (clientY) => {
-    const d = dragRef.current;
-    const scroller = formRoot.current;
-    if (!d || !scroller) return;
-    d.lastY = clientY;
-    const dy = clientY - d.startY + (scroller.scrollTop - d.startScroll);
-    const center = d.tops[d.from] + d.hs[d.from] / 2 + dy;
-    const last = d.tops.length - 1;
-    let to = d.from;
-    if (center < d.tops[0]) to = 0;
-    else if (center > d.tops[last] + d.hs[last]) to = last;
-    else for (let i = 0; i <= last; i++) if (center >= d.tops[i] - ROW_GAP / 2 && center < d.tops[i] + d.hs[i] + ROW_GAP / 2) { to = i; break; }
-    d.to = to;
-    setDrag((cur) => (cur && cur.dy === dy && cur.to === to ? cur : cur && { ...cur, dy, to }));
-  };
-  const endDrag = () => {
-    const d = dragRef.current;
-    dragRef.current = null;
-    if (d && d.to !== undefined && d.to !== d.from) setStructure((rows) => { const next = [...rows]; const [m] = next.splice(d.from, 1); next.splice(d.to, 0, m); return next; });
-    setDrag(null);
-  };
-  // While a row is held the whole window follows the pointer, and the page scrolls when the row nears its top or bottom edge.
-  useEffect(() => {
-    if (!drag) return undefined;
-    const move = (e) => updateDrag(e.clientY);
-    const up = () => endDrag();
-    let raf = 0;
-    const autoScroll = () => {
-      const d = dragRef.current;
-      const scroller = formRoot.current;
-      if (d && scroller) {
-        const edge = 90;
-        const y = d.lastY;
-        if (y < edge + 60) scroller.scrollTop -= Math.ceil((edge + 60 - y) / 10);
-        else if (y > window.innerHeight - edge) scroller.scrollTop += Math.ceil((y - (window.innerHeight - edge)) / 10);
-        updateDrag(d.lastY);
-      }
-      raf = requestAnimationFrame(autoScroll);
-    };
-    raf = requestAnimationFrame(autoScroll);
-    window.addEventListener("pointermove", move);
-    window.addEventListener("pointerup", up);
-    window.addEventListener("pointercancel", up);
-    return () => { cancelAnimationFrame(raf); window.removeEventListener("pointermove", move); window.removeEventListener("pointerup", up); window.removeEventListener("pointercancel", up); };
-  }, [!!drag]); // eslint-disable-line react-hooks/exhaustive-deps
-  // Where a row sits while a drag is going on: the held row follows the pointer; the ones it has passed move one slot over.
-  const rowShift = (index, id) => {
-    if (!drag) return 0;
-    const h = (dragRef.current?.hs[drag.from] || 44) + ROW_GAP;
-    if (id === drag.id) return drag.dy;
-    if (drag.from < index && index <= drag.to) return -h;
-    if (drag.to <= index && index < drag.from) return h;
-    return 0;
   };
 
   return (
@@ -403,7 +286,7 @@ export function SongForm({ initial, seed, onSave, onCancel, onDelete, onDuplicat
 
           <HighlightedAutoGrowTextarea
             value={activeSectionValue}
-            onChange={(e) => { followHeadingEdit(activeSectionValue, e.target.value); setActiveSectionValue(e.target.value); }}
+            onChange={(e) => { setActiveSectionValue(e.target.value); }}
             onBlur={() => { if (sectionTab === "chords") setChordsText((t) => autoBracketNumbers(t)); }}
             placeholder={SECTION_TAB_PLACEHOLDERS[sectionTab]}
             accent={C.accent}
@@ -413,51 +296,6 @@ export function SongForm({ initial, seed, onSave, onCancel, onDelete, onDuplicat
             wrapperStyle={{ background: C.surface2, border: `1px solid ${C.border}`, borderRadius: 10, minHeight: 140 }}
             textStyle={{ fontFamily: FONT, fontSize: 16, fontWeight: lyricsBold ? 700 : 400, lineHeight: 1.4, textAlign: "left", padding: "12px 14px", whiteSpace: "pre-wrap", wordBreak: "keep-all", overflowWrap: "normal", hyphens: "none" }} />
         </Field>
-
-        {/* Structure: the order the sections are played in (a section is written once above, then used as often as needed here). */}
-        <div>
-          <button type="button" onClick={() => setStructureOpen((o) => !o)} aria-expanded={structureOpen} style={{
-            width: "100%", boxSizing: "border-box", height: 44, padding: "0 14px", borderRadius: 10, border: `1px solid ${C.border}`, background: C.surface2, color: C.text,
-            fontFamily: FONT, fontSize: 15, fontWeight: 600, display: "flex", alignItems: "center", justifyContent: "space-between",
-          }}>
-            <span style={{ color: C.accent }}>Structure</span>
-            <ChevronDown size={18} style={{ transform: structureOpen ? "rotate(180deg)" : "none", transition: "transform 150ms ease", opacity: 0.7 }} />
-          </button>
-          {structureOpen && (
-            <div style={{ marginTop: 12, display: "flex", flexDirection: "column", gap: 8 }}>
-              {structure.map((row, index) => {
-                const held = drag?.id === row.id;
-                return (
-                <div key={row.id} ref={(el) => { if (el) rowRefs.current[row.id] = el; else delete rowRefs.current[row.id]; }}
-                  style={{
-                    display: "flex", alignItems: "center", gap: 8, position: "relative", zIndex: held ? 10 : undefined, borderRadius: 10,   // no z-index at rest: a drop-down opened in a row must be able to rise above the rows after it
-                    transform: drag ? `translateY(${rowShift(index, row.id)}px)` : "none",
-                    transition: held || !drag ? "none" : "transform 150ms ease",
-                  }}>
-                  <button type="button" ref={(el) => { if (el) handleRefs.current[row.id] = el; else delete handleRefs.current[row.id]; }}
-                    onPointerDown={(e) => startDrag(e, row.id)} onKeyDown={(e) => moveRowByKey(e, row.id)}
-                    aria-label={`Move ${row.s || "this section"}`}
-                    style={{ width: 22, height: 44, padding: 0, border: "none", background: "none", display: "flex", alignItems: "center", justifyContent: "center", color: C.textMuted, touchAction: "none", cursor: "grab", flexShrink: 0 }}>
-                    <GripVertical size={18} />
-                  </button>
-                  <div style={{ width: "36%", minWidth: 110, flexShrink: 0 }}>
-                    <OptionDropdown options={sectionOptions} value={row.s} onChange={(v) => setRow(row.id, { s: v })} placeholder="Section" C={C} />
-                  </div>
-                  <input value={row.n} onChange={(e) => setRow(row.id, { n: e.target.value })} onFocus={scrollFieldIntoView} placeholder="MD notes" maxLength={400}
-                    style={{ flex: 1, minWidth: 0, height: 44, boxSizing: "border-box", background: C.surface2, border: `1px solid ${C.border}`, borderRadius: 10, color: C.text, fontFamily: FONT, fontSize: 16, padding: "0 12px" }} />
-                  <button type="button" onClick={() => removeRow(row.id)} aria-label="Remove this section" title="Remove" style={{ background: "none", border: "none", color: C.textMuted, display: "flex", alignItems: "center", justifyContent: "center", width: 28, height: 44, padding: 0, flexShrink: 0 }}>
-                    <X size={18} />
-                  </button>
-                </div>
-                );
-              })}
-              <button type="button" onClick={addRow} style={{ alignSelf: "flex-start", display: "flex", alignItems: "center", gap: 8, background: "none", border: "none", padding: "8px 0", color: C.accent, fontFamily: FONT, fontSize: 15, fontWeight: 700 }}>
-                <span style={{ width: 22, display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}><Plus size={18} /></span>
-                Add section
-              </button>
-            </div>
-          )}
-        </div>
 
         {initial ? (
           <div style={{ display: "flex", gap: 10, marginTop: 8 }}>
