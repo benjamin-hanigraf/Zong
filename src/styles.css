@@ -41,7 +41,12 @@ html {
 }
 :root {
   --nav-h: calc(var(--nav-pt) + 37px + var(--nav-pb));
+  --nav-w: 0px;
 }
+/* Set by <App> (data-nav): a phone / tablet turned sideways has its bar on the right edge instead of at the bottom; the chord wheels
+   hide it altogether. */
+:root[data-nav="side"] { --nav-h: 0px; --nav-w: 64px; }
+:root[data-nav="none"] { --nav-h: 0px; --nav-w: 0px; }
 
 html, body {
   margin: 0;

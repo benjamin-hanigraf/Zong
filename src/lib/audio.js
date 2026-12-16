@@ -69,36 +69,38 @@ export function unlockAudioPlayback() {
    brings it back: on every touch / key press, whenever the app returns to the screen, on every state change, and from a watchdog that
    also rebuilds the context if it ever stops advancing.
    ========================================================================= */
-let _resumeChain = Promise.resolve();
+let _inflight = null;   // { ctx, p }: the resume attempt currently waiting
 
-// Resolves true when the context is running. Calls are serialised and each attempt is time-limited, so one hanging resume() can never
-// block the next attempt.
-export function ensureAudioRunning(ctx = getSharedAudioContext(), timeoutMs = 1500) {
-  const attempt = () => {
-    if (!ctx || ctx.state === "closed") return Promise.resolve(false);
-    if (ctx.state === "running") return Promise.resolve(true);
-    return new Promise((resolve) => {
-      const done = () => resolve(ctx.state === "running");
-      const timer = setTimeout(done, timeoutMs);
-      try { ctx.resume().then(() => { clearTimeout(timer); done(); }, () => { clearTimeout(timer); done(); }); }
-      catch { clearTimeout(timer); done(); }
-    });
-  };
-  const run = _resumeChain.then(attempt, attempt);
-  _resumeChain = run.then(() => { }, () => { });
-  return run;
+// Resolves true when the context is running. Each attempt is time-limited, so a resume() that never answers (iOS does this) can't
+// block anything. `force` starts a fresh resume() even while an earlier one hangs: used from real user gestures (touch end, click,
+// key press) — the only moments iOS reliably honours a resume, which a pointerdown / timer-initiated attempt may have been refused.
+export function ensureAudioRunning(ctx = getSharedAudioContext(), timeoutMs = 1500, force = false) {
+  if (!ctx || ctx.state === "closed") return Promise.resolve(false);
+  if (ctx.state === "running") return Promise.resolve(true);
+  if (_inflight && _inflight.ctx === ctx && !force) return _inflight.p;
+  const p = new Promise((resolve) => {
+    const done = () => resolve(ctx.state === "running");
+    const timer = setTimeout(done, timeoutMs);
+    try { ctx.resume().then(() => { clearTimeout(timer); done(); }, () => { clearTimeout(timer); done(); }); }
+    catch { clearTimeout(timer); done(); }
+  });
+  const entry = { ctx, p };
+  _inflight = entry;
+  p.then(() => { if (_inflight === entry) _inflight = null; });
+  return p;
 }
 
+const GESTURES = new Set(["touchend", "pointerup", "mouseup", "click", "keydown"]);
 let _installed = false;
 let _lastTick = 0, _lastTime = 0, _stalledTicks = 0;
 const _ctxListeners = new Set();   // called with the new context whenever the shared one is rebuilt
 export const onAudioContextReplaced = (fn) => { _ctxListeners.add(fn); return () => _ctxListeners.delete(fn); };
 
-function wake() {
+function wake(e) {
   if (document.visibilityState !== "visible") return;
   keepSilentVideoPlaying();
   const ctx = _sharedAudioCtx;
-  if (ctx && ctx.state !== "running") ensureAudioRunning(ctx);
+  if (ctx && ctx.state !== "running") ensureAudioRunning(ctx, 1500, !!e && GESTURES.has(e.type));
 }
 
 function watchdog() {
@@ -120,7 +122,7 @@ function installAudioSafetyNets() {
   if (_installed || typeof document === "undefined") return;
   _installed = true;
   // Any touch or key press is a user gesture, the one moment iOS always lets audio start again.
-  ["pointerdown", "touchend", "keydown", "click"].forEach((t) => document.addEventListener(t, wake, { capture: true, passive: true }));
+  ["pointerdown", "pointerup", "touchend", "mouseup", "keydown", "click"].forEach((t) => document.addEventListener(t, wake, { capture: true, passive: true }));
   document.addEventListener("visibilitychange", wake);
   window.addEventListener("pageshow", wake);
   window.addEventListener("focus", wake);

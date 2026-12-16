@@ -82,12 +82,12 @@ export function MetronomeScreen({ engine, onUpdateSongAccents, onUpdateSongSubdi
     ro.observe(el);
     slotObserver.current = ro;
   };
-  const knobSize = Math.round(Math.max(110, Math.min(268, slot.w - 4, slot.h - 4)));
+  const knobSize = Math.round(Math.max(84, Math.min(268, slot.w - 4, slot.h - 4)));
   const pad = sideBySide ? "12px 20px" : compact ? "20px 20px 14px" : "50px 20px 24px";
   const column = { display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "space-between", gap: sideBySide ? 14 : 0, minWidth: 0 };
 
   return (
-    <div ref={setPageEl} style={{ position: "absolute", top: 0, left: 0, right: 0, bottom: 0, display: "flex", flexDirection: sideBySide ? "row" : "column", alignItems: "center", justifyContent: sideBySide ? "center" : "space-between", gap: sideBySide ? 32 : 0, padding: pad, boxSizing: "border-box", overflowY: "auto" }}>
+    <div ref={setPageEl} style={{ position: "absolute", top: 0, left: 0, right: 0, bottom: 0, display: "flex", flexDirection: sideBySide ? "row" : "column", alignItems: "center", justifyContent: sideBySide ? "center" : "space-between", gap: sideBySide ? 32 : 0, padding: pad, boxSizing: "border-box", overflow: "hidden" }}>
       {sideBySide ? (
         <>
           <div style={{ ...column, flex: "1 1 0", justifyContent: "center", maxWidth: 340 }}>

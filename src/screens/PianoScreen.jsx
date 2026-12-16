@@ -3,8 +3,9 @@ import { ChevronLeft, ChevronRight, X } from "lucide-react";
 import { isNativePlatform, nativePiano } from "../nativeMetronome";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { FONT } from "../lib/constants.js";
-import { SILENT_VIDEO_SRC, _pianoBuffers, nextNativeNoteId, findNearestPianoSample, getSharedAudioContext, loadAudioSamples, loadPadSamples, padSamplesReady, findNearestPadSample, PAD_LOOP, unlockAudioPlayback, ensureAudioRunning, holdWakeLock, releaseWakeLock } from "../lib/audio.js";
+import { _pianoBuffers, nextNativeNoteId, findNearestPianoSample, getSharedAudioContext, loadAudioSamples, loadPadSamples, padSamplesReady, findNearestPadSample, PAD_LOOP, unlockAudioPlayback, ensureAudioRunning, holdWakeLock, releaseWakeLock } from "../lib/audio.js";
 import { LandscapeLock } from "../components/LandscapeLock.jsx";
+import { referenceFrame } from "../lib/viewport.js";
 import { ChordJoystick } from "../components/ChordJoystick.jsx";
 import { ALL_KEYS, padLevels, padSampleNotes, padVoicing, plainPadSpec } from "../lib/chords.js";
 import { hasOpenLayer, isShown, isTypingTarget } from "../lib/keys.js";
@@ -38,8 +39,6 @@ export function PianoScreen({ C, mode, loadedQuality, onQualityChange, highlight
   // pointerId -> { semitone, voice, padVoice, keyEl }
   const activeRef = useRef(new Map());
   const containerRef = useRef(null);
-  const silentVideoRef = useRef(null);
-  const videoUnlockedRef = useRef(false);
   const isVocals = mode === "vocals";
   // Chords mode: the joystick chord piano instead of the keyboard — switched on here, or (following a Stage Mode leader) from outside.
   const followingJoystick = mode === "chords" && !!joystickRemote?.on;
@@ -108,10 +107,7 @@ export function PianoScreen({ C, mode, loadedQuality, onQualityChange, highlight
     // session — e.g. the native metronome, a call, a notification — took the output.
     // Resume from either state, otherwise the piano stays silent until iOS recovers by itself.
     if (ctx.state !== "running") ensureAudioRunning(ctx);
-    if (!videoUnlockedRef.current && silentVideoRef.current) {
-      videoUnlockedRef.current = true;
-      silentVideoRef.current.play().catch(() => { videoUnlockedRef.current = false; });
-    }
+    unlockAudioPlayback();   // keeps the one shared silent video playing (a second private copy used to fight it)
     return ctx;
   };
 
@@ -344,6 +340,9 @@ export function PianoScreen({ C, mode, loadedQuality, onQualityChange, highlight
       padVoice.masterGain.gain.setValueAtTime(padVoice.masterGain.gain.value, now);
       padVoice.masterGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.28);
       padVoice.oscillators.forEach((osc) => { try { osc.stop(now + 0.30); } catch { } });
+      // Cut the finished chord out of the graph: left connected, every chord ever played stayed in the audio graph for the whole session.
+      const mg = padVoice.masterGain;
+      setTimeout(() => { try { mg.disconnect(); } catch { } }, 500);
     } catch { }
   };
 
@@ -527,7 +526,10 @@ export function PianoScreen({ C, mode, loadedQuality, onQualityChange, highlight
     keysObserver.current = null;
     if (!el) return;
     const fit = () => {
-      const k = Math.max(1, Math.min(el.clientWidth / 760, el.clientHeight / 330, 2.4));
+      const ref = referenceFrame();   // fixed per screen on phones / tablets, so the note names keep their size when the device turns
+      const w = ref ? Math.min(el.clientWidth, ref.w) : el.clientWidth;
+      const h = ref ? Math.min(el.clientHeight, ref.h - 56) : el.clientHeight;
+      const k = Math.max(1, Math.min(w / 760, h / 330, 2.4));
       setKeyScale((v) => (Math.abs(v - k) < 0.01 ? v : k));
     };
     fit();
@@ -699,15 +701,6 @@ export function PianoScreen({ C, mode, loadedQuality, onQualityChange, highlight
 
   return (
     <div ref={pageRef} style={{ height: "100%" }}>
-      {!isNativePlatform() && <video
-        ref={silentVideoRef}
-        src={SILENT_VIDEO_SRC}
-        loop
-        playsInline
-        muted={false}
-        volume={0.01}
-        style={{ position: "absolute", width: 1, height: 1, opacity: 0, pointerEvents: "none" }}
-      />}
       <LandscapeLock>{pianoBody}</LandscapeLock>
     </div>
   );

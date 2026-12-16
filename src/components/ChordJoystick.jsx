@@ -1,5 +1,6 @@
 // Joystick chord piano (Chords mode): right stick = scale degree 1-7, left stick = chord quality, key selector below.
 // readOnly (a follower in Stage Mode): shows the leader's key, sticks and chord, plays nothing.
+import { referenceFrame } from "../lib/viewport.js";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { FONT } from "../lib/constants.js";
 import { KEY_TO_SEMITONE, chordToPadSpec, flatify, tokenToChord, transposeKey } from "../lib/chords.js";
@@ -244,13 +245,20 @@ export function ChordJoystick({ C: theme, playPad, stopPad, onState, readOnly = 
   // Laid out for a phone held sideways. On a bigger screen (Mac / PC) everything is scaled up by the same factor (sticks, key
   // selector, chord name), so it keeps the same proportions as on the iPhone instead of looking small in a large window.
   if (!box) return <div ref={boxRef} style={{ flex: 1, position: "relative", overflow: "hidden" }} />;
-  const scale = Math.max(1, Math.min(box.w / 760, box.h / 380, 2.4));
-  const bw = box.w / scale, bh = box.h / scale;
+  // On a phone / tablet the layout comes from the screen's fixed reference frame (see referenceFrame), never from the page's own
+  // size, so turning the device cannot change the wheels' size or position; it is centred in the page.
+  const ref = referenceFrame();
+  const fw = ref ? Math.min(box.w, ref.w) : box.w;
+  const fh = ref ? Math.min(box.h, ref.h - 56) : box.h;
+  const offX = Math.floor((box.w - fw) / 2);
+  const scale = Math.max(1, Math.min(fw / 760, fh / 380, 2.4));
+  const bw = fw / scale, bh = fh / scale;
   // Two sticks plus the key selector (about 250px) must fit side by side, and the sticks must fit the height.
   const stick = Math.max(100, Math.min(bh - 16, (bw - 190 - 42) / 2, 300)) * scale;
   const keyLabel = `${flatify(v.keyName)}${v.keyQuality === "Minor" ? "m" : ""}`;
   return (
     <div ref={boxRef} style={{ flex: 1, position: "relative", overflow: "hidden", touchAction: "none", userSelect: "none", WebkitUserSelect: "none" }}>
+      <div style={{ position: "absolute", top: 0, left: offX, width: fw, height: fh }}>
       {/* the chord being played (nothing when nothing is) */}
       <div style={{ position: "absolute", top: 6 * scale, left: 0, right: 0, textAlign: "center", fontFamily: FONT, fontSize: Math.min(64, bh * 0.2) * scale, fontWeight: 800, lineHeight: 1.1, minHeight: Math.min(64, bh * 0.2) * scale * 1.1, color: C.accent, pointerEvents: "none" }}>
         {chordName ? flatify(chordName) : ""}
@@ -274,6 +282,7 @@ export function ChordJoystick({ C: theme, playPad, stopPad, onState, readOnly = 
         <div style={{ width: 144, opacity: readOnly ? 0.6 : 1, pointerEvents: readOnly ? "none" : "auto" }}>
           <TabSelect options={[{ id: "Major", label: "Major" }, { id: "Minor", label: "Minor" }]} value={v.keyQuality} onChange={setKeyQuality} buttonPadding="8px 0" C={C} />
         </div>
+      </div>
       </div>
     </div>
   );

@@ -3,11 +3,12 @@ import { clearSharedQueues, ensureTeamRow, getDeletedSharedIds, getDirtySongIds,
 import { isNativePlatform } from "./nativeMetronome";
 import { expandStructure, tidySections } from "./sections.js";
 import { cleanStructure } from "./lib/structure.js";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useSideNav } from "./lib/viewport.js";
 import { getDeviceId } from "./lib/device.js";
 import { hasOpenLayer, isShown, isTypingTarget } from "./lib/keys.js";
 import { useIndexedDbState, useLocalStorageState } from "./lib/storage.js";
-import { DEFAULT_CLICK_SETTINGS, FONT, colorsFor } from "./lib/constants.js";
+import { DEFAULT_CLICK_SETTINGS, FONT, colorsFor, MODE_META } from "./lib/constants.js";
 import { SONG_ACCENTS_KEY, getSongSubdivision, setSongAccentsLocal, setSongSubdivision } from "./lib/songDevice.js";
 import { KEY_TO_SEMITONE } from "./lib/chords.js";
 import { formatTimeSig, uid } from "./lib/helpers.js";
@@ -902,15 +903,18 @@ function AppInner() {
   // The joystick chord piano takes the whole screen: no bottom bar while it is open (the joystick button in its title bar leaves it).
   const navHidden = tab === "practice" && mode === "chords" && (joystickOn || !!joyRemote?.on);
   tabKeysRef.current = { navHidden, change: handleTabChange };
+  const sideNav = useSideNav();
+  // The pages leave room for the bar through two CSS variables: --nav-h (bottom bar) or --nav-w (bar on the right).
+  useLayoutEffect(() => { document.documentElement.dataset.nav = navHidden ? "none" : sideNav ? "side" : "bottom"; }, [navHidden, sideNav]);
 
   return (
     <div ref={rootRef} style={{
       position: "fixed", top: 0, left: 0, right: 0, bottom: 0, width: "100%", maxWidth: "none",
       margin: "0 auto", background: C.bg, color: C.text, fontFamily: FONT, overflow: "hidden",
       border: "none", boxSizing: "border-box", touchAction: "pan-x pan-y",
-      paddingTop: "var(--safe-top)", paddingLeft: "var(--safe-left)", paddingRight: "var(--safe-right)",
+      paddingTop: "var(--safe-top)", paddingLeft: "var(--safe-left)", paddingRight: "calc(var(--safe-right) + var(--nav-w))",
     }}>
-      <div style={{ paddingBottom: navHidden ? 0 : "var(--nav-h)", height: "100%", overflow: "hidden", boxSizing: "border-box", position: "relative" }}>
+      <div style={{ paddingBottom: "var(--nav-h)", height: "100%", overflow: "hidden", boxSizing: "border-box", position: "relative" }}>
         {/*
           All screens stay mounted at all times. Inactive screens are hidden with
           display:none. Active screens use display:block + height:100% with relative
@@ -965,7 +969,7 @@ function AppInner() {
         </div>
       </div>
 
-      {!navHidden && <BottomNav active={tab} onChange={handleTabChange} mode={mode} C={C} />}
+      {!navHidden && <BottomNav active={tab} onChange={handleTabChange} mode={mode} onPickMode={(m) => { setMode(m); flash(`${MODE_META[m].label} mode`); }} side={sideNav} C={C} />}
 
       {editingSong !== undefined && (
         <SongForm initial={editingSong} seed={newSongSeed} onSave={handleSaveSong} onCancel={() => { setEditingSong(undefined); setNewSongSeed(null); }} onDelete={requestDeleteSong} onDuplicate={handleDuplicateSong} songs={songs} mode={mode} fontSize={fontSize} chordFontSize={chordFontSize} lyricsBold={lyricsBold} notesBold={notesBold} lineSpacing={lineSpacing} textAlign={textAlign} C={C} />

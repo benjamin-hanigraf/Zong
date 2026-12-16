@@ -40,6 +40,26 @@ export function useIsLandscapeScreen() {
   return isLandscape;
 }
 
+/* Phones and tablets turned sideways: the bottom bar moves to the right edge — the shorter edge, where it sat when the phone was
+   upright — so the pages keep their height and the layout feels the same in both orientations. */
+export function useSideNav() {
+  const landscape = useIsLandscapeScreen();
+  return DEVICE_CLASS !== "desktop" && landscape;
+}
+
+/* A fixed reference frame for the piano and the chord wheels on phones / tablets, taken from the SCREEN rather than from the page that
+   happens to be on screen. Turning the device then never changes their size or position: the page above is the same size in both
+   orientations (long side minus the bottom / side bar, short side), the reference is a little smaller than either, and the contents
+   are centred in it. null on a computer, where the window itself is the frame. */
+export const REF_NAV = 100;   // room kept for the bar and the safe areas on the long side
+export function referenceFrame() {
+  if (DEVICE_CLASS === "desktop" || typeof window === "undefined" || !window.screen) return null;
+  const a = window.screen.width || 0, b = window.screen.height || 0;
+  const L = Math.max(a, b), S = Math.min(a, b);
+  if (!L || !S) return null;
+  return { w: L - REF_NAV, h: S };
+}
+
 // Tracks how much of the bottom of the layout viewport is currently covered
 // by the on-screen keyboard (0 when the keyboard is closed). Scroll-list
 // containers add this as extra bottom padding so there's always room to

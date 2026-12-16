@@ -107,7 +107,15 @@ export function useMetronomeEngine(settings) {
     if (!masterCompRef.current || masterCompRef.current.context !== ctx) {
       const master = ctx.createGain();
       master.gain.setValueAtTime(1.0, ctx.currentTime);
-      master.connect(ctx.destination);
+      // ONE panner for the whole chain. A panner per click, connected to the master and never disconnected, piled up thousands of
+      // idle nodes over a long service — the audio thread slowly got heavier until it glitched and dropped out.
+      if (ctx.createStereoPanner) {
+        const panner = ctx.createStereoPanner();
+        panner.pan.setValueAtTime(panValue(), ctx.currentTime);
+        master.connect(panner);
+        panner.connect(ctx.destination);
+        master._panner = panner;
+      } else master.connect(ctx.destination);
       masterCompRef.current = master;
     }
     return masterCompRef.current;
@@ -205,13 +213,8 @@ export function useMetronomeEngine(settings) {
     const tone = clickToneRef.current;
     const master = ensureMasterChain(ctx);
     const scheduledTime = Math.max(time, ctx.currentTime + 0.002);
-    let dest = master;
-    if (ctx.createStereoPanner) {
-      const panner = ctx.createStereoPanner();
-      panner.pan.setValueAtTime(panValue(), scheduledTime);
-      panner.connect(master);
-      dest = panner;
-    }
+    const dest = master;
+    if (master._panner) master._panner.pan.value = panValue();
     if (tone === "cowbell") {
       const dur = 0.12;
       const gain = ctx.createGain();
@@ -367,12 +370,17 @@ export function useMetronomeEngine(settings) {
   const runNativeCommand = async (command) => {
     pendingNativeRef.current += 1;
     let result = null;
+    let timedOut = false;
     try {
-      result = await command();
+      // A command the engine never answers must not freeze the button for good: give up after 4 s and ask it what it is doing.
+      result = await Promise.race([command(), new Promise((r) => setTimeout(() => { timedOut = true; r(null); }, 4000))]);
     } catch (e) {
       console.error("[Zong metronome]", e);
     } finally {
       pendingNativeRef.current -= 1;
+    }
+    if (timedOut) {
+      try { result = await Promise.race([nativeMetronome.getState(), new Promise((r) => setTimeout(() => r(null), 2000))]); } catch { result = null; }
     }
     if (pendingNativeRef.current === 0) {
       const p = Boolean(result?.playing);
@@ -455,6 +463,7 @@ export function useMetronomeEngine(settings) {
       try {
         if (masterCompRef.current) {
           masterCompRef.current.disconnect();
+          try { masterCompRef.current._panner?.disconnect(); } catch { }
           masterCompRef.current = null;
         }
       } catch { }

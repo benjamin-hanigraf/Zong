@@ -28,6 +28,12 @@ public class NativeMetronomePlugin: CAPPlugin, CAPBridgedPlugin {
 
     public override func load() {
         _ = NativePianoSynth.shared   // load samples and start the piano engine at launch
+        // The page scrolls inside its own lists; iOS must never draw its own scroll indicators over the app.
+        DispatchQueue.main.async { [weak self] in
+            guard let sv = self?.bridge?.webView?.scrollView else { return }
+            sv.showsVerticalScrollIndicator = false
+            sv.showsHorizontalScrollIndicator = false
+        }
         // Touching `engine` here creates it at launch, so audio is ready before the first tap.
         engine.onBeat = { [weak self] beatIndex in
             self?.notifyListeners("beat", data: ["beatIndex": beatIndex])
