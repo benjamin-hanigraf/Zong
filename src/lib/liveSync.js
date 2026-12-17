@@ -67,7 +67,7 @@ export function useLiveSync({ teamKey, onApply, onJoy }) {
       },
       onPosition: (pos) => {
         if (roleRef.current !== "follow" || !pos) return;
-        const sig = JSON.stringify([pos.songId, pos.setlistId, pos.sectionKey, pos.sectionIdx]);
+        const sig = JSON.stringify([pos.songId, pos.setlistId, pos.sectionKey, pos.sectionIdx, pos.rev || ""]);
         if (sig === lastSig.current) return;      // the lead's regular re-send: nothing new, don't pull anyone back
         if (applyRef.current(pos)) lastSig.current = sig;
       },

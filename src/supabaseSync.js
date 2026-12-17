@@ -366,7 +366,8 @@ function toRemoteSetlist(sl) {
     entries: (sl.entries || []).map((e) => ({
       songId: e.songId,
       keyOverride:   e.syncedKeyOverride   !== undefined ? e.syncedKeyOverride   : (e.keyOverride   ?? null),
-      tempoOverride: e.syncedTempoOverride !== undefined ? e.syncedTempoOverride : (e.tempoOverride ?? null)
+      tempoOverride: e.syncedTempoOverride !== undefined ? e.syncedTempoOverride : (e.tempoOverride ?? null),
+      songEdit: e.songEdit ?? null   // the song as edited for this setlist (the original song is never changed)
     }))
   };
 }

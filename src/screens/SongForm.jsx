@@ -111,7 +111,7 @@ function HighlightedAutoGrowTextarea({ value, onChange, onBlur, onFocus, placeho
   );
 }
 
-export function SongForm({ initial, seed, onSave, onCancel, onDelete, onDuplicate, songs, mode, fontSize = 22, chordFontSize = 16, lyricsBold = false, notesBold = false, lineSpacing = 1.75, textAlign = "left", C }) {
+export function SongForm({ initial, seed, onSave, onCancel, onDelete, onDuplicate, setlistEdit = null, songs, mode, fontSize = 22, chordFontSize = 16, lyricsBold = false, notesBold = false, lineSpacing = 1.75, textAlign = "left", C }) {
   const [title, setTitle] = useState(initial?.title ?? "");
   const [artist, setArtist] = useState(initial?.artist ?? "");
   const [tempo, setTempo] = useState(initial?.tempo ?? seed?.tempo ?? "");
@@ -184,7 +184,7 @@ export function SongForm({ initial, seed, onSave, onCancel, onDelete, onDuplicat
     if (!synced) return;
     const cleanTitle = toTitleCase(title.trim());
     const cleanArtist = toTitleCase(artist.trim());
-    const isDuplicate = songs.some((s) => {
+    const isDuplicate = !setlistEdit && songs.some((s) => {
       if (initial && s.id === initial.id) return false;
       return stripAltTitle(s.title).toLowerCase() === stripAltTitle(cleanTitle).toLowerCase() && (s.artist || "").toLowerCase() === cleanArtist.toLowerCase();
     });
@@ -196,18 +196,21 @@ export function SongForm({ initial, seed, onSave, onCancel, onDelete, onDuplicat
     // We need the song id — for new songs onSave returns the id; for edits we have initial.id.
     // We save now for edits; for new songs the parent's onSave handler will call setSongAccentsLocal
     // with the newly-assigned id via the song object's accents field.
-    if (initial?.id) {
+    if (initial?.id && !setlistEdit) {   // editing for one setlist must not touch the original song's own (device-local) settings
       setSongAccentsLocal(initial.id, accents);
       setSongSubdivision(initial.id, subdivision);
     }
+    const textsChanged = JSON.stringify([lyricsText, chordsText, chartText, drumsText]) !== openedTexts.current;
     onSave({
       title: cleanTitle, artist: cleanArtist, tempo: tempo === "" ? "" : Number(tempo), timeSignature: formatTimeSig(timeSig),
       key: savedKey, keyQuality, language, description, accents, subdivision,
       lyricsText: synced.lyrics, chordsText: normalizedChordsText, chartText: synced.chart, drumsText: drumsFromEditor(synced.drums),
       structure: [],
-    });
+    }, { textsChanged });
   };
   // Save only lights up once something differs from the values the form opened with.
+  const openedTexts = useRef(null);
+  if (openedTexts.current === null) openedTexts.current = JSON.stringify([lyricsText, chordsText, chartText, drumsText]);
   const formSnapshot = JSON.stringify([title, artist, tempo, timeSig, keyNatural, keyAccidental, keyQuality, language, description, lyricsText, chordsText, chartText, drumsText, accents, subdivision]);
   const openedSnapshot = useRef(formSnapshot);
   const canSave = title.trim().length > 0 && formSnapshot !== openedSnapshot.current;
@@ -230,7 +233,7 @@ export function SongForm({ initial, seed, onSave, onCancel, onDelete, onDuplicat
     <div ref={formRoot} className="scroll-list" style={{ position: "fixed", inset: 0, zIndex: 150, background: C.bg, color: C.text, fontFamily: FONT, overflowY: dragging ? "hidden" : "auto", touchAction: dragging ? "none" : "pan-y", boxSizing: "border-box", paddingLeft: "var(--safe-left)", paddingRight: "var(--safe-right)", paddingBottom: keyboardInset ? Math.max(60, keyboardInset + 60) : 60, transform: dragX ? `translateX(${dragX}px)` : "none", transition: leaving ? "transform 200ms ease-out" : dragX === 0 ? "transform 200ms ease" : "none" }} {...handlers}>
       <div data-sticky-header style={{ padding: "calc(16px + var(--safe-top)) 20px 16px", display: "flex", alignItems: "center", gap: 10, borderBottom: `1px solid ${C.border}`, position: "sticky", top: 0, zIndex: 5, background: C.bg }}>
         <button onClick={onCancel} aria-label="Back" style={{ background: "none", border: "none", color: C.textMuted, display: "flex", padding: 6 }}><ChevronLeft size={22} /></button>
-        <div style={{ fontSize: 17, fontWeight: 600 }}>{initial ? "Edit Song" : "Add Song"}</div>
+        <div style={{ fontSize: 17, fontWeight: 600 }}>{setlistEdit ? "Edit for this setlist" : initial?._copy ? "New version" : initial ? "Edit Song" : "Add Song"}</div>
         <div style={{ flex: 1 }} />
         <button disabled={!canSave} onClick={handleSave} style={{ height: 34, padding: "0 16px", borderRadius: 9, border: "none", background: canSave ? C.accent : C.surface2, color: canSave ? "#fff" : C.textFaint, fontFamily: FONT, fontSize: 14, fontWeight: 700, display: "flex", alignItems: "center", justifyContent: "center" }}>
           Save
@@ -238,13 +241,18 @@ export function SongForm({ initial, seed, onSave, onCancel, onDelete, onDuplicat
       </div>
 
       <div style={{ padding: 20, display: "flex", flexDirection: "column", gap: 18, paddingBottom: 60, width: "100%", boxSizing: "border-box" }}>
+        {setlistEdit && (
+          <div style={{ fontSize: 13.5, lineHeight: 1.45, padding: "11px 14px", borderRadius: 10, background: C.accentSoft, border: `1px solid ${C.accentDim}`, color: C.text }}>
+            <b style={{ color: C.accent }}>Saves only in “{setlistEdit.setlistName}”.</b> The original song and your other setlists are not changed.
+          </div>
+        )}
         {error && (
           <div style={{ color: C.danger, fontSize: 13.5, textAlign: "center", fontWeight: 600, padding: "10px 14px", background: "rgba(255, 69, 58, 0.12)", border: `1px solid ${C.danger}40`, borderRadius: 10 }}>
             {error}
           </div>
         )}
         <Field label="TITLE"><ClearableInput autoFocus={!initial} value={title} onChangeText={handleTitleChange} placeholder="Song title" style={{ width: "100%", background: C.surface2, border: `1px solid ${C.border}`, borderRadius: 10, padding: "12px 14px", color: C.text, fontFamily: FONT, fontSize: 16, boxSizing: "border-box", paddingRight: title ? 36 : 14 }} /></Field>
-        <Field label="ARTIST"><ClearableInput value={artist} onChangeText={(v) => { setArtist(toTitleCase(v)); setError(""); }} placeholder="Artist" style={{ width: "100%", background: C.surface2, border: `1px solid ${C.border}`, borderRadius: 10, padding: "12px 14px", color: C.text, fontFamily: FONT, fontSize: 16, boxSizing: "border-box", paddingRight: artist ? 36 : 14 }} /></Field>
+        <Field label="ARTIST"><ClearableInput autoFocus={!!initial?._copy} value={artist} onChangeText={(v) => { setArtist(toTitleCase(v)); setError(""); }} placeholder="Artist" style={{ width: "100%", background: C.surface2, border: `1px solid ${C.border}`, borderRadius: 10, padding: "12px 14px", color: C.text, fontFamily: FONT, fontSize: 16, boxSizing: "border-box", paddingRight: artist ? 36 : 14 }} /></Field>
 
         <div style={{ display: "flex", gap: 14 }}>
           <div style={{ flex: 1, minWidth: 0 }}><Field label="TIME SIGNATURE"><TimeSigPicker value={timeSig} onChange={handleTimeSigChange} fullWidth C={C} /></Field></div>
@@ -297,7 +305,13 @@ export function SongForm({ initial, seed, onSave, onCancel, onDelete, onDuplicat
             textStyle={{ fontFamily: FONT, fontSize: 16, fontWeight: lyricsBold ? 700 : 400, lineHeight: 1.4, textAlign: "left", padding: "12px 14px", whiteSpace: "pre-wrap", wordBreak: "keep-all", overflowWrap: "normal", hyphens: "none" }} />
         </Field>
 
-        {initial ? (
+        {setlistEdit ? (
+          setlistEdit.hasEdit ? (
+            <button onClick={setlistEdit.onReset} style={{ fontFamily: FONT, fontWeight: 600, fontSize: 13, padding: "14px 0", borderRadius: 12, border: `1px solid ${C.border}`, background: "transparent", color: C.text, marginTop: 8 }}>
+              Reset to the original song
+            </button>
+          ) : null
+        ) : initial && !initial._copy ? (
           <div style={{ display: "flex", gap: 10, marginTop: 8 }}>
             <button onClick={() => onDelete(initial)} style={{ flex: 1, fontFamily: FONT, fontWeight: 600, fontSize: 13, padding: "14px 0", borderRadius: 12, border: `1px solid ${C.border}`, background: "transparent", color: C.danger, display: "flex", alignItems: "center", justifyContent: "center", gap: 7 }}>
               <Trash2 size={15} color={C.danger} />Delete

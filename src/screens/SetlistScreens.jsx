@@ -1,4 +1,5 @@
 // Setlists list and the setlist editor.
+import { withEdit } from "../lib/songEdit.js";
 import { textSearchScore } from "../lib/fuzzySearch.js";
 import { ChevronLeft, Pencil, Plus, Search, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
@@ -61,7 +62,7 @@ export function SetlistStageScreen({ setlist, songs, onBack, onCommit, onUpdateS
 
   const setlistSongs = setlist.entries.map((e) => {
     const song = songs.find((s) => s.id === e.songId);
-    return song ? { song, keyOverride: e.keyOverride, tempoOverride: e.tempoOverride } : null;
+    return song ? { song: withEdit(song, e.songEdit), keyOverride: e.keyOverride, tempoOverride: e.tempoOverride } : null;
   }).filter(Boolean);
 
   const removeFromStage = (songId, commit = false) => {

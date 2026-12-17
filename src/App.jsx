@@ -5,6 +5,7 @@ import { expandStructure, tidySections } from "./sections.js";
 import { cleanStructure } from "./lib/structure.js";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useSideNav } from "./lib/viewport.js";
+import { diffEdit, editRev, withEdit } from "./lib/songEdit.js";
 import { getDeviceId } from "./lib/device.js";
 import { hasOpenLayer, isShown, isTypingTarget } from "./lib/keys.js";
 import { useIndexedDbState, useLocalStorageState } from "./lib/storage.js";
@@ -106,6 +107,7 @@ function AppInner() {
 
   const [tab, setTab] = useState(() => (mode === "vocals" ? "songs" : "practice"));
   const [editingSong, setEditingSong] = useState(undefined);
+  const [editingEntry, setEditingEntry] = useState(null);   // { setlistId, songId }: editing a song for ONE setlist
   const [newSongSeed, setNewSongSeed] = useState(null);
   const [stageModalOpen, setStageModalOpen] = useState(false);
   // "/" (or Ctrl/Cmd+K) jumps to the search box on the Songs and Setlists pages.
@@ -237,6 +239,7 @@ function AppInner() {
           tempoOverride: localTempoUnsaved ? le.tempoOverride : rt,
           syncedKeyOverride: rk,
           syncedTempoOverride: rt,
+          songEdit: re.songEdit ?? null,
         };
       });
       merged.push({ ...rsl, shared: true, teamSynced: true, entries, lastOpenedAt: lsl?.lastOpenedAt ?? rsl.lastOpenedAt });
@@ -611,7 +614,7 @@ function AppInner() {
   }, []);
 
   const stageSetlist = draftSetlist || (stageIndex !== null ? setlists[stageIndex] : null);
-  const viewingSong = viewing ? songs.find((s) => s.id === viewing.songId) : null;
+  const baseViewingSong = viewing ? songs.find((s) => s.id === viewing.songId) : null;
   const viewingSetlist = viewing?.fromSetlistId ? setlists.find((sl) => sl.id === viewing.fromSetlistId) : null;
   const viewingEntry = viewingSetlist ? viewingSetlist.entries.find((e) => e.songId === viewing.songId) : null;
   const viewingSetlistIndex = viewingSetlist ? viewingSetlist.entries.findIndex((e) => e.songId === viewing.songId) : -1;
@@ -647,6 +650,11 @@ function AppInner() {
     setViewing(null); setStageIndex(null); setTab("practice");   // taken to the joystick piano
   };
   const live = useLiveSync({ teamKey: bandKey, onApply: applyLivePosition, onJoy: applyJoy });
+  // A follower in Stage Mode shows exactly what the leader shows (the leader's arrangement of this song for the setlist, or the original);
+  // anyone else sees this setlist's own edit of the song, if it has one.
+  const followingEdit = live.role === "follow" && liveTarget && liveTarget.songId === viewing?.songId && !!viewing?.fromSetlistId;
+  const activeEdit = followingEdit ? (liveTarget.edit ?? null) : (viewingEntry?.songEdit ?? null);
+  const viewingSong = withEdit(baseViewingSong, activeEdit);
   useEffect(() => { if (live.role !== "follow") setJoyRemote(null); }, [live.role]);
   // Safety: if a "chord released" message is ever lost, don't leave the chord on a follower's screen for good
   // (the lead repeats a held chord every 12 s, so a chord older than 30 s is stale).
@@ -724,7 +732,7 @@ function AppInner() {
           const next = [...prev];
           data.setlists.forEach((sl) => {
             if (!sl || typeof sl.id !== "string" || typeof sl.name !== "string" || !Array.isArray(sl.entries) || next.some((x) => x.id === sl.id)) return;
-            const entries = sl.entries.filter((e) => e && typeof e.songId === "string").map((e) => ({ songId: e.songId, keyOverride: typeof e.keyOverride === "string" ? e.keyOverride : null, tempoOverride: Number.isFinite(Number(e.tempoOverride)) && e.tempoOverride != null ? Number(e.tempoOverride) : null }));
+            const entries = sl.entries.filter((e) => e && typeof e.songId === "string").map((e) => ({ songId: e.songId, keyOverride: typeof e.keyOverride === "string" ? e.keyOverride : null, tempoOverride: Number.isFinite(Number(e.tempoOverride)) && e.tempoOverride != null ? Number(e.tempoOverride) : null, songEdit: e.songEdit && typeof e.songEdit === "object" ? e.songEdit : null }));
             next.push({ id: sl.id.slice(0, 80), name: sl.name.slice(0, 120), entries, createdAt: Number(sl.createdAt) || Date.now(), shared: false, teamSynced: false });   // imported setlists stay on this device until shared again
             lists += 1;
           });
@@ -747,7 +755,7 @@ function AppInner() {
   const handleTabChange = (next) => { setTab(next); setStageIndex(null); setViewing(null); };
 
   const handleSaveSong = (data) => {
-    if (editingSong) {
+    if (editingSong && !editingSong._copy) {
       saveSongs(songs.map((s) => (s.id === editingSong.id ? { ...s, ...data } : s)));
       // accents & subdivision are device-local; already written by SongForm's handleSave for edits.
     } else {
@@ -760,6 +768,28 @@ function AppInner() {
     }
     setEditingSong(undefined);
     setNewSongSeed(null);
+  };
+  // ── Editing a song for ONE setlist (long-press the title inside a setlist) ──
+  // The setlist entry keeps only what differs from the original; the original song is never changed.
+  const setEntryEdit = (setlistId, songId, edit) => {
+    saveSetlists((list) => list.map((sl) => (sl.id !== setlistId ? sl : { ...sl, entries: sl.entries.map((e) => (e.songId === songId ? { ...e, songEdit: edit } : e)) })));
+    const sl = setlistsRef.current.find((l) => l.id === setlistId);
+    if (sl?.shared && bandKey) { markSharedPending(setlistId); requestSync(); }   // shared: the whole team gets this arrangement
+  };
+  const closeEntryEditor = () => {
+    const e = editingEntry;
+    setEditingEntry(null);
+    if (e) setViewing({ songId: e.songId, fromSetlistId: e.setlistId });
+  };
+  const handleSaveEntryEdit = (data, { textsChanged = true } = {}) => {
+    if (!editingEntry) return;
+    const base = songs.find((s) => s.id === editingEntry.songId);
+    if (!base) { setEditingEntry(null); return; }
+    const prev = setlistsRef.current.find((l) => l.id === editingEntry.setlistId)?.entries.find((e) => e.songId === editingEntry.songId)?.songEdit ?? null;
+    const edit = diffEdit(base, data, prev, textsChanged);
+    setEntryEdit(editingEntry.setlistId, editingEntry.songId, edit);
+    flash(edit ? "Saved in this setlist only" : "Same as the original song");
+    closeEntryEditor();
   };
   const requestDeleteSong = (songOrId) => {
     const s = typeof songOrId === "object" && songOrId !== null ? songOrId : songs.find((item) => item.id === songOrId);
@@ -777,16 +807,10 @@ function AppInner() {
     flash("Song deleted");
   };
   const handleDuplicateSong = (song) => {
-    const base = song.title.replace(/\s*\(\d+\)\s*$/, "").trim();
-    let n = 2;
-    let candidate = `${base} (${n})`;
-    const nameExists = (t) => songs.some((s) => s.title.toLowerCase() === t.toLowerCase() && (s.artist || "").toLowerCase() === (song.artist || "").toLowerCase());
-    while (nameExists(candidate)) { n += 1; candidate = `${base} (${n})`; }
-    const newSong = { ...migrateSongShape(song), id: uid(), title: candidate };
-    saveSongs([...songs, newSong]);
-    setEditingSong(undefined);
-    setViewing({ songId: newSong.id, fromSetlistId: null });
-    flash(`Duplicated as "${candidate}"`);
+    // A copy is another version of the song (another artist, another arrangement): the editor opens on the copy with the artist
+    // cleared, ready for the new artist or a short label ("Acoustic"); nothing is created unless it is saved.
+    setEditingSong({ ...migrateSongShape(song), id: undefined, artist: "", _copy: true });
+    flash("Who sings this version? Set the artist, then Save");
   };
   // A new setlist exists only as an in-memory draft until the user presses
   // Done with at least one song selected (see handleCommitStage).
@@ -971,8 +995,19 @@ function AppInner() {
 
       {!navHidden && <BottomNav active={tab} onChange={handleTabChange} mode={mode} onPickMode={(m) => { setMode(m); flash(`${MODE_META[m].label} mode`); }} side={sideNav} C={C} />}
 
+      {editingEntry && (() => {
+        const base = songs.find((s) => s.id === editingEntry.songId);
+        const sl = setlists.find((l) => l.id === editingEntry.setlistId);
+        const ent = sl?.entries.find((e) => e.songId === editingEntry.songId);
+        if (!base || !sl) return null;
+        return (
+          <SongForm key={`entry-${sl.id}-${base.id}`} initial={withEdit(base, ent?.songEdit)} onSave={handleSaveEntryEdit} onCancel={closeEntryEditor} songs={songs}
+            setlistEdit={{ setlistName: sl.name, hasEdit: !!ent?.songEdit, onReset: () => { setEntryEdit(sl.id, base.id, null); flash("Back to the original song"); closeEntryEditor(); } }}
+            mode={mode} fontSize={fontSize} chordFontSize={chordFontSize} lyricsBold={lyricsBold} notesBold={notesBold} lineSpacing={lineSpacing} textAlign={textAlign} C={C} />
+        );
+      })()}
       {editingSong !== undefined && (
-        <SongForm initial={editingSong} seed={newSongSeed} onSave={handleSaveSong} onCancel={() => { setEditingSong(undefined); setNewSongSeed(null); }} onDelete={requestDeleteSong} onDuplicate={handleDuplicateSong} songs={songs} mode={mode} fontSize={fontSize} chordFontSize={chordFontSize} lyricsBold={lyricsBold} notesBold={notesBold} lineSpacing={lineSpacing} textAlign={textAlign} C={C} />
+        <SongForm key={editingSong?._copy ? "copy" : editingSong?.id ?? "new"} initial={editingSong} seed={newSongSeed} onSave={handleSaveSong} onCancel={() => { setEditingSong(undefined); setNewSongSeed(null); }} onDelete={requestDeleteSong} onDuplicate={handleDuplicateSong} songs={songs} mode={mode} fontSize={fontSize} chordFontSize={chordFontSize} lyricsBold={lyricsBold} notesBold={notesBold} lineSpacing={lineSpacing} textAlign={textAlign} C={C} />
       )}
 
       {viewingSong && (
@@ -989,13 +1024,16 @@ function AppInner() {
           syncedTempoOverride={viewingEntry?.syncedTempoOverride}
           onSaveOverrideToTeam={viewing?.fromSetlistId ? (overrides) => handleSaveOverrideToTeam(viewing.fromSetlistId, viewingSong.id, overrides) : null}
           onBack={() => setViewing(null)}
-          onEdit={(s) => { setViewing(null); setEditingSong(s); }}
+          onEdit={(s) => {
+            if (viewing?.fromSetlistId) { const v = viewing; setViewing(null); setEditingEntry({ setlistId: v.fromSetlistId, songId: v.songId }); }   // from a setlist: edits only that setlist's copy
+            else { setViewing(null); setEditingSong(s); }
+          }}
           onDelete={requestDeleteSong}
           onRemoveFromSetlist={viewing?.fromSetlistId ? () => handleRemoveSongFromSetlist(viewing.fromSetlistId, viewingSong.id) : null}
           onPrevSong={viewing?.fromSetlistId && prevSetlistSongId ? () => setViewing({ songId: prevSetlistSongId, fromSetlistId: viewing.fromSetlistId }) : null}
           liveSync={live.role === "off" ? null : {
             role: live.role, status: live.connected ? "live" : "connecting", leaderPresent: live.peeked ? live.otherLead : undefined, target: liveTarget, onLeave: live.close,
-            onSection: ({ sectionKey, sectionIdx }) => live.publish({ songId: viewingSong.id, setlistId: viewing?.fromSetlistId || null, sectionKey, sectionIdx }),
+            onSection: ({ sectionKey, sectionIdx }) => live.publish({ songId: viewingSong.id, setlistId: viewing?.fromSetlistId || null, sectionKey, sectionIdx, edit: activeEdit, rev: editRev(activeEdit) }),
           }}
           onNextSong={viewing?.fromSetlistId && nextSetlistSongId ? () => setViewing({ songId: nextSetlistSongId, fromSetlistId: viewing.fromSetlistId }) : null}
           fontSize={fontSize} textAlign={textAlign} lyricsBold={lyricsBold} notesBold={notesBold} lineSpacing={lineSpacing} noteSpacing={noteSpacing} chordFontSize={chordFontSize} sectionFontSize={sectionFontSize}

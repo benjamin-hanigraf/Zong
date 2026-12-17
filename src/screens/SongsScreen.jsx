@@ -14,7 +14,7 @@ import { SwipeToDelete } from "../components/SwipeToDelete.jsx";
 /* =========================================================================
    Songs list
    ========================================================================= */
-function SongRow({ song, onOpen, onEdit, onDelete, onLoadToMetronome, onLoadToPiano, mode, tanglishMode, isSwipeOpen, lastScrollTimeRef, C }) {
+function SongRow({ song, versions = 0, onOpen, onEdit, onDelete, onLoadToMetronome, onLoadToPiano, mode, tanglishMode, isSwipeOpen, lastScrollTimeRef, C }) {
   const longPressTimerRef = useRef(null);
   const firedLongPressRef = useRef(false);
   const swipeStartRef = useRef(null);
@@ -112,7 +112,7 @@ function SongRow({ song, onOpen, onEdit, onDelete, onLoadToMetronome, onLoadToPi
       onMouseDown={startPress} onMouseMove={movePress} onMouseUp={cancelPress} onMouseLeave={cancelPress} onContextMenu={handleContextMenu}>
       <div style={{ flex: 1, minWidth: 0 }}>
         <div style={{ fontSize: 16, fontWeight: 600, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}><Tamil>{maybeTanglishTitle(stripAltTitle(song.title), tanglishMode)}</Tamil></div>
-        <div style={{ fontSize: 12.5, color: "#6A6A6E", marginTop: 2, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}><Tamil>{maybeTanglishTitle(song.artist, tanglishMode) || "Unknown"}</Tamil></div>
+        <div style={{ fontSize: 12.5, color: "#6A6A6E", marginTop: 2, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}><Tamil>{maybeTanglishTitle(song.artist, tanglishMode) || "Unknown"}</Tamil>{versions > 1 && <span style={{ color: C.accent, marginLeft: 8, fontWeight: 600 }}>{versions} versions</span>}</div>
       </div>
       <span style={{ fontSize: 12, fontWeight: 700, color: C.accent, border: `1px solid ${C.accentDim}`, borderRadius: 6, padding: "3px 7px", flexShrink: 0 }}>{badgeText}</span>
     </div>
@@ -132,6 +132,10 @@ export function SongsScreen({ songs, onOpen, onAdd, onEdit, onDelete, onLoadToMe
   // Typing: best match first (typos and spelling variants allowed); otherwise A-Z.
   const inLanguage = songs.filter((s) => langFilter === "All" || s.language === langFilter);
   const filtered = rankSongs(inLanguage, query, byTitle);
+  // The same song sung by different artists is kept as separate songs; a small "2 versions" note tells them apart in the list.
+  const versionKey = (s) => stripAltTitle(s.title).toLowerCase().trim();
+  const versionCount = {};
+  songs.forEach((s) => { const k = versionKey(s); versionCount[k] = (versionCount[k] || 0) + 1; });
 
   return (
     <div style={{ height: "100%", display: "flex", flexDirection: "column" }}>
@@ -156,7 +160,7 @@ export function SongsScreen({ songs, onOpen, onAdd, onEdit, onDelete, onLoadToMe
           <div style={{ textAlign: "center", padding: "48px 20px", color: C.textFaint, fontSize: 14 }}>{songs.length === 0 ? "No songs yet." : "No matches."}</div>
         ) : filtered.map((s) => (
           <SwipeToDelete key={s.id} id={s.id} openId={openSwipeId} onOpenIdChange={setOpenSwipeId} onDelete={() => onDelete(s.id)} C={C}>
-            <SongRow song={s} onOpen={(song) => { setQuery(""); onOpen(song); }} onEdit={onEdit} onDelete={onDelete} onLoadToMetronome={onLoadToMetronome} onLoadToPiano={onLoadToPiano} mode={mode} tanglishMode={tanglishMode} isSwipeOpen={openSwipeId === s.id} lastScrollTimeRef={lastScrollTimeRef} C={C} />
+            <SongRow song={s} versions={versionCount[versionKey(s)] || 0} onOpen={(song) => { setQuery(""); onOpen(song); }} onEdit={onEdit} onDelete={onDelete} onLoadToMetronome={onLoadToMetronome} onLoadToPiano={onLoadToPiano} mode={mode} tanglishMode={tanglishMode} isSwipeOpen={openSwipeId === s.id} lastScrollTimeRef={lastScrollTimeRef} C={C} />
           </SwipeToDelete>
         ))}
       </div>
