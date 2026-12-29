@@ -46,13 +46,15 @@ export function MetronomeScreen({ engine, onUpdateSongAccents, onUpdateSongSubdi
   }, []);
 
   // Mouse as a foot / hand controller (Settings → Mouse): left click = tap tempo, right click = start / stop, wheel = a tiny tempo nudge.
-  // Left click on a button, the dial or a field still does that control's own job; only a click on empty space taps the tempo.
+  // All three act only on empty space: over a button, the dial or a field the mouse leaves that control alone.
   // The wheel is deliberately gentle: one notch = ±1 BPM at most once per 300 ms, so spinning it harder never changes more.
   // Only while this page is showing, no dialog is open and the switch is on. (A mouse's DPI button never reaches the browser.)
   const mouseOn = useRef(mouseControl);
   mouseOn.current = mouseControl;
   useEffect(() => {
-    const live = (e) => mouseOn.current && !hasOpenLayer() && pageRef.current && isShown(pageRef.current) && !isTypingTarget(e.target);
+    const CONTROL = 'button,a,input,select,textarea,summary,[role="slider"],[role="button"],[tabindex]';
+    // Over a button, the dial or a field the mouse does nothing special: that control just works as usual.
+    const live = (e) => mouseOn.current && !hasOpenLayer() && pageRef.current && isShown(pageRef.current) && !isTypingTarget(e.target) && !e.target.closest?.(CONTROL);
     let lastNudge = 0;
     const onWheel = (e) => {
       if (!live(e) || e.ctrlKey) return;
@@ -70,7 +72,6 @@ export function MetronomeScreen({ engine, onUpdateSongAccents, onUpdateSongSubdi
     };
     const onClick = (e) => {
       if (e.button !== 0 || !live(e)) return;
-      if (e.target.closest?.('button,a,input,select,textarea,summary,[role="slider"],[role="button"],[tabindex]')) return;
       latest.current.tapTempo(e);
     };
     const noMenu = (e) => { if (live(e)) e.preventDefault(); };
