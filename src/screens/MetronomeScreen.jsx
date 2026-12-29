@@ -45,39 +45,44 @@ export function MetronomeScreen({ engine, onUpdateSongAccents, onUpdateSongSubdi
     return () => window.removeEventListener("keydown", onKey);
   }, []);
 
-  // Mouse as a foot / hand controller (Settings → Mouse): wheel = tempo ±1, wheel click = start / stop, right click = tap tempo,
-  // Back / Forward side buttons = tempo −5 / +5. Only while this page is showing, no dialog is open and the switch is on.
-  // (A mouse's DPI button is handled inside the mouse itself and never reaches the browser, so it can't be used.)
+  // Mouse as a foot / hand controller (Settings → Mouse): left click = tap tempo, right click = start / stop, wheel = a tiny tempo nudge.
+  // Left click on a button, the dial or a field still does that control's own job; only a click on empty space taps the tempo.
+  // The wheel is deliberately gentle: one notch = ±1 BPM at most once per 300 ms, so spinning it harder never changes more.
+  // Only while this page is showing, no dialog is open and the switch is on. (A mouse's DPI button never reaches the browser.)
   const mouseOn = useRef(mouseControl);
   mouseOn.current = mouseControl;
   useEffect(() => {
     const live = (e) => mouseOn.current && !hasOpenLayer() && pageRef.current && isShown(pageRef.current) && !isTypingTarget(e.target);
-    let acc = 0;
-    const bump = (d) => { const L = latest.current; L.setBpm(Math.round(L.bpm) + d, true); };
+    let lastNudge = 0;
     const onWheel = (e) => {
       if (!live(e) || e.ctrlKey) return;
       e.preventDefault();
-      acc += e.deltaMode === 1 ? e.deltaY * 40 : e.deltaY;
-      const steps = Math.trunc(acc / 40);
-      if (steps) { acc -= steps * 40; bump(-steps); }
+      const now = performance.now();
+      if (!e.deltaY || now - lastNudge < 300) return;
+      lastNudge = now;
+      const L = latest.current;
+      L.setBpm(Math.round(L.bpm) + (e.deltaY < 0 ? 1 : -1), true);
     };
     const onDown = (e) => {
-      if (e.button === 0 || !live(e)) return;
-      e.preventDefault(); // stops auto-scroll (wheel click), the context menu and browser Back / Forward
-      const L = latest.current;
-      if (e.button === 1) L.toggle();
-      else if (e.button === 2) L.tapTempo(e);
-      else if (e.button === 3) bump(-5);
-      else if (e.button === 4) bump(5);
+      if (e.button !== 2 || !live(e)) return;
+      e.preventDefault();
+      latest.current.toggle();
     };
-    const swallow = (e) => { if (e.button !== 0 && live(e)) e.preventDefault(); };
+    const onClick = (e) => {
+      if (e.button !== 0 || !live(e)) return;
+      if (e.target.closest?.('button,a,input,select,textarea,summary,[role="slider"],[role="button"],[tabindex]')) return;
+      latest.current.tapTempo(e);
+    };
+    const noMenu = (e) => { if (live(e)) e.preventDefault(); };
     window.addEventListener("wheel", onWheel, { passive: false });
     window.addEventListener("mousedown", onDown);
-    ["mouseup", "auxclick", "contextmenu"].forEach((t) => window.addEventListener(t, swallow));
+    window.addEventListener("click", onClick);
+    window.addEventListener("contextmenu", noMenu);
     return () => {
       window.removeEventListener("wheel", onWheel);
       window.removeEventListener("mousedown", onDown);
-      ["mouseup", "auxclick", "contextmenu"].forEach((t) => window.removeEventListener(t, swallow));
+      window.removeEventListener("click", onClick);
+      window.removeEventListener("contextmenu", noMenu);
     };
   }, []);
 
