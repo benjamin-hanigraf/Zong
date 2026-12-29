@@ -80,6 +80,19 @@ export function SettingsScreen({ mode, setMode, fontSize, setFontSize, chordFont
             })}
           </div>
 
+          <SectionLabel>MOUSE</SectionLabel>
+          <div style={{ background: C.surface2, border: `1px solid ${C.border}`, borderRadius: 12, overflow: "hidden", marginBottom: 26 }}>
+            <div style={{ padding: "14px 16px", display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12 }}>
+              <div>
+                <div style={{ fontFamily: FONT, fontSize: 15, fontWeight: 600, color: C.text }}>Mouse control</div>
+                <div style={{ fontFamily: FONT, fontSize: 12, color: C.textMuted, marginTop: 2, lineHeight: 1.45 }}>
+                  On the Metronome page: wheel = tempo ±1 · wheel click = start / stop · right click = tap tempo · Back / Forward buttons = tempo −5 / +5
+                </div>
+              </div>
+              <IosSwitch checked={!!clickSettings.mouseControl} onChange={(v) => setClickSettings({ ...clickSettings, mouseControl: v })} label="Mouse control" C={C} />
+            </div>
+          </div>
+
           <SectionLabel>TAMIL</SectionLabel>
           <div style={{ background: C.surface2, border: `1px solid ${C.border}`, borderRadius: 12, overflow: "hidden", marginBottom: 26 }}>
             <div style={{ padding: "14px 16px", display: "flex", alignItems: "center", justifyContent: "space-between", borderBottom: `1px solid ${C.border}` }}>

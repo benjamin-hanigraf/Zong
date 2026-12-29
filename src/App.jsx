@@ -947,7 +947,7 @@ function AppInner() {
         <div style={{ display: tab === "practice" ? "block" : "none", height: "100%", position: "relative" }}>
           {/* Both practice screens always mounted; mode toggles which one is visible */}
           <div style={{ display: mode === "drums" ? "block" : "none", height: "100%", position: "relative" }}>
-            <MetronomeScreen engine={engine} onUpdateSongAccents={handleUpdateSongAccents} onUpdateSongSubdivision={handleUpdateSongSubdivision} onLongPressTitle={() => { setNewSongSeed({ tempo: Math.round(engine.bpm), timeSignature: formatTimeSig(engine.timeSig), accents: engine.accents, subdivision: engine.subdivision }); setEditingSong(null); }} C={C} />
+            <MetronomeScreen engine={engine} mouseControl={!!clickSettings.mouseControl} onUpdateSongAccents={handleUpdateSongAccents} onUpdateSongSubdivision={handleUpdateSongSubdivision} onLongPressTitle={() => { setNewSongSeed({ tempo: Math.round(engine.bpm), timeSignature: formatTimeSig(engine.timeSig), accents: engine.accents, subdivision: engine.subdivision }); setEditingSong(null); }} C={C} />
           </div>
           <div style={{ display: mode !== "drums" ? "block" : "none", height: "100%", position: "relative" }}>
             <PianoScreen C={C} mode={mode} loadedQuality={pianoQuality} onQualityChange={setPianoQuality} highlightSemitone={tab === "practice" ? pianoHighlight : null}
