@@ -86,7 +86,7 @@ export function SettingsScreen({ mode, setMode, fontSize, setFontSize, chordFont
               <div>
                 <div style={{ fontFamily: FONT, fontSize: 15, fontWeight: 600, color: C.text }}>Mouse control</div>
                 <div style={{ fontFamily: FONT, fontSize: 12, color: C.textMuted, marginTop: 2, lineHeight: 1.45 }}>
-                  On the Metronome page: left click = tap tempo · right click = start / stop · wheel = tiny tempo nudge (±1)
+                  On the Metronome page: the mouse becomes 3 foot buttons: left click = tap tempo · right click = start / stop · wheel = tiny tempo nudge (±1). It never clicks on-screen buttons there; use your finger for those.
                 </div>
               </div>
               <IosSwitch checked={!!clickSettings.mouseControl} onChange={(v) => setClickSettings({ ...clickSettings, mouseControl: v })} label="Mouse control" C={C} />

@@ -45,19 +45,34 @@ export function MetronomeScreen({ engine, onUpdateSongAccents, onUpdateSongSubdi
     return () => window.removeEventListener("keydown", onKey);
   }, []);
 
-  // Mouse as a foot / hand controller (Settings → Mouse): left click = tap tempo, right click = start / stop, wheel = a tiny tempo nudge.
-  // All three act only on empty space: over a button, the dial or a field the mouse leaves that control alone.
-  // The wheel is deliberately gentle: one notch = ±1 BPM at most once per 300 ms, so spinning it harder never changes more.
-  // Only while this page is showing, no dialog is open and the switch is on. (A mouse's DPI button never reaches the browser.)
+  // Mouse as a foot controller (Settings → Mouse). On this page the mouse is just three buttons and never a pointer:
+  //   left click = tap tempo · right click = start / stop · wheel = a tiny tempo nudge (±1 BPM, at most once per 300 ms).
+  // Every other mouse event is swallowed before it reaches the page, so a click can never press an on-screen button, the dial
+  // or the bottom bar, wherever the pointer happens to be. Fingers / pens are untouched. A dialog that is open gets a normal mouse.
+  // (A mouse's DPI button never reaches the browser.) Registered on `document` in the capture phase, after audio.js's gesture
+  // listeners, so audio is still unlocked by these clicks.
   const mouseOn = useRef(mouseControl);
   mouseOn.current = mouseControl;
   useEffect(() => {
-    const CONTROL = 'button,a,input,select,textarea,summary,[role="slider"],[role="button"],[tabindex]';
-    // Over a button, the dial or a field the mouse does nothing special: that control just works as usual.
-    const live = (e) => mouseOn.current && !hasOpenLayer() && pageRef.current && isShown(pageRef.current) && !isTypingTarget(e.target) && !e.target.closest?.(CONTROL);
+    const active = () => mouseOn.current && !hasOpenLayer() && pageRef.current && isShown(pageRef.current);
+    let lastType = "";
     let lastNudge = 0;
+    const eat = (e) => { e.preventDefault(); e.stopImmediatePropagation(); };
+    const onPointerDown = (e) => {
+      lastType = e.pointerType;
+      if (e.pointerType !== "mouse" || !active()) return;
+      eat(e);
+      const L = latest.current;
+      if (e.button === 0) L.tapTempo(e);
+      else if (e.button === 2) L.toggle();
+    };
+    // Everything else a mouse press produces (pointerup, the compatibility mouse events, click, double click, menu) is swallowed.
+    const swallow = (e) => {
+      const fromMouse = e.type.startsWith("pointer") ? e.pointerType === "mouse" : lastType === "mouse";
+      if (fromMouse && active()) eat(e);
+    };
     const onWheel = (e) => {
-      if (!live(e) || e.ctrlKey) return;
+      if (!active() || e.ctrlKey) return;
       e.preventDefault();
       const now = performance.now();
       if (!e.deltaY || now - lastNudge < 300) return;
@@ -65,25 +80,14 @@ export function MetronomeScreen({ engine, onUpdateSongAccents, onUpdateSongSubdi
       const L = latest.current;
       L.setBpm(Math.round(L.bpm) + (e.deltaY < 0 ? 1 : -1), true);
     };
-    const onDown = (e) => {
-      if (e.button !== 2 || !live(e)) return;
-      e.preventDefault();
-      latest.current.toggle();
-    };
-    const onClick = (e) => {
-      if (e.button !== 0 || !live(e)) return;
-      latest.current.tapTempo(e);
-    };
-    const noMenu = (e) => { if (live(e)) e.preventDefault(); };
-    window.addEventListener("wheel", onWheel, { passive: false });
-    window.addEventListener("mousedown", onDown);
-    window.addEventListener("click", onClick);
-    window.addEventListener("contextmenu", noMenu);
+    const types = ["pointerup", "pointercancel", "mousedown", "mouseup", "click", "dblclick", "auxclick", "contextmenu"];
+    document.addEventListener("pointerdown", onPointerDown, true);
+    types.forEach((t) => document.addEventListener(t, swallow, true));
+    document.addEventListener("wheel", onWheel, { capture: true, passive: false });
     return () => {
-      window.removeEventListener("wheel", onWheel);
-      window.removeEventListener("mousedown", onDown);
-      window.removeEventListener("click", onClick);
-      window.removeEventListener("contextmenu", noMenu);
+      document.removeEventListener("pointerdown", onPointerDown, true);
+      types.forEach((t) => document.removeEventListener(t, swallow, true));
+      document.removeEventListener("wheel", onWheel, { capture: true });
     };
   }, []);
 
